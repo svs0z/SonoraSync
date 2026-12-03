@@ -1,0 +1,29 @@
+[package]
+name = "karaokesync-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Shell nativo Tauri v2 + WebView2 para SonoraSync v2 Híbrida"
+
+[[bin]]
+name = "SonoraSync"
+path = "src/main.rs"
+# Se desactiva el harness de tests sobre el binario GUI para evitar 0xc0000142
+# (inicialización WebView2 DLL) en entornos headless; todos los tests están en lib/core.
+test = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+karaokesync-core = { path = "../karaokesync-core" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tauri = { version = "2", features = ["custom-protocol"] }
+tauri-plugin-dialog = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true

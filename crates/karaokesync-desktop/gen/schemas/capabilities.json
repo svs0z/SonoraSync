@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Permisos mínimos de SonoraSync Desktop","local":true,"windows":["main"],"permissions":["core:default","dialog:allow-open"]}}

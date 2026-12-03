@@ -1,0 +1,108 @@
+SonoraSync — End-User License Agreement (EULA)
+===============================================
+
+Copyright (c) 2026 SonoraSync Labs (@svs0z) — https://github.com/svs0z/SonoraSync.
+All rights reserved.
+
+Notice: This Software is proprietary, source-available software, NOT open-source
+or free software under OSI/FSF definitions. By downloading, installing, copying,
+or executing SonoraSync ("the Software"), you agree to be bound by the terms
+of this Agreement.
+
+-------------------------------------------------------------------------------
+1. LICENSE GRANT & PERMITTED USE
+-------------------------------------------------------------------------------
+
+Subject to your compliance with the terms of this Agreement, SonoraSync Labs
+(@svs0z) grants you a revocable, non-exclusive, non-transferable,
+non-sublicensable limited license to:
+
+  a) Download, install, and execute the Software on devices you own or control
+     solely for personal, educational, or non-commercial evaluation purposes.
+
+  b) Inspect publicly available source files or documentation hosted at the
+     official repository (https://github.com/svs0z/SonoraSync) strictly to
+     verify security, integrity, and functionality.
+
+  c) Reference, review, or link to the official project repository
+     (https://github.com/svs0z/SonoraSync), provided that proper attribution
+     is given to "SonoraSync Labs (@svs0z)" and the SonoraSync project.
+
+-------------------------------------------------------------------------------
+2. RESTRICTIONS
+-------------------------------------------------------------------------------
+
+Except as expressly permitted above, you may NOT, directly or indirectly:
+
+  a) Use the Software, or any portion of its code, pipeline, or outputs, for
+     any commercial purpose (including operating a hosted/SaaS service,
+     bundling into a paid product, or providing paid transcription/karaoke
+     services) without prior written authorization from SonoraSync Labs.
+
+  b) Sell, rent, lease, lend, sublicense, redistribute, mirror, or republish
+     the Software (in binary or source form, whether original or modified),
+     nor include it in third-party installers, software packs, or repositories.
+
+  c) Claim authorship of the Software or present it as the work of anyone
+     other than SonoraSync Labs (@svs0z).
+
+  d) Remove, obscure, or alter any copyright notice, repository reference, or
+     this License Agreement included with the Software.
+
+-------------------------------------------------------------------------------
+3. INTELLECTUAL PROPERTY & THIRD-PARTY COMPONENTS
+-------------------------------------------------------------------------------
+
+All title, ownership rights, and intellectual property rights in and to the
+Software remain exclusively with SonoraSync Labs (@svs0z)
+(https://github.com/svs0z/SonoraSync).
+
+The Software integrates or interacts with independent third-party libraries,
+frameworks, and AI models (including PyTorch, Demucs, faster-whisper /
+CTranslate2, Silero VAD, stable-ts, FFmpeg, and Tauri), each of which remains
+governed by its own respective license. Nothing in this Agreement restricts any
+rights you may hold directly under those third-party licenses.
+
+This Agreement grants NO copyright, synchronization, or distribution rights
+over third-party audio recordings, music videos, or song lyrics processed with
+the Software. Users are solely responsible for ensuring they hold the
+necessary permissions for any media they process or publish.
+
+-------------------------------------------------------------------------------
+4. DISCLAIMER OF WARRANTY
+-------------------------------------------------------------------------------
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE, AND NON-INFRINGEMENT. THE ENTIRE RISK
+AS TO THE QUALITY, ACCURACY, AND PERFORMANCE OF THE SOFTWARE REMAINS WITH YOU.
+
+-------------------------------------------------------------------------------
+5. LIMITATION OF LIABILITY
+-------------------------------------------------------------------------------
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL
+SONORASYNC LABS (@svs0z) BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, WITHOUT LIMITATION, LOSS OF
+DATA, MEDIA, PROFITS, OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
+OF LIABILITY ARISING IN ANY WAY OUT OF THE USE OF OR INABILITY TO USE THE
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+-------------------------------------------------------------------------------
+6. TERMINATION
+-------------------------------------------------------------------------------
+
+This license is effective until terminated. Your rights under this Agreement
+will terminate automatically without notice if you fail to comply with any of
+its terms. Upon termination, you must cease all use of the Software and destroy
+all copies in your possession.
+
+-------------------------------------------------------------------------------
+7. CONTACT & PERMISSIONS
+-------------------------------------------------------------------------------
+
+For commercial licensing inquiries or permissions not covered by this
+Agreement, please open an issue at:
+
+  https://github.com/svs0z/SonoraSync
+  Publisher: SonoraSync Labs (@svs0z)

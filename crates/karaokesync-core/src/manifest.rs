@@ -1,0 +1,150 @@
+//! Manifiesto de release (`latest.json`) y validación estricta de URLs HTTPS.
+
+use crate::utf8_safe::strip_ascii_prefix_ignore_case;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+/// Hosts HTTPS oficiales permitidos para descargar el manifiesto, el motor IA o actualizaciones.
+pub const ALLOWED_DOWNLOAD_HOSTS: &[&str] = &[
+    "github.com",
+    "api.github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "github-releases.githubusercontent.com",
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AssetSpec {
+    pub name: String,
+    pub url: String,
+    pub sha256: String,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LatestManifest {
+    pub schema_version: u32,
+    pub version: String,
+    pub engine_version: String,
+    pub released_at: String,
+    pub notes_url: Option<String>,
+    pub desktop_setup: AssetSpec,
+    pub engine_archive: AssetSpec,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedHttpsUrl {
+    pub host: String,
+    pub port: u16,
+    pub path_and_query: String,
+}
+
+#[derive(Debug, Error)]
+pub enum ManifestError {
+    #[error("modo sin conexión activo: las descargas de red están deshabilitadas")]
+    OfflineModeEnabled,
+    #[error("URL no válida o no HTTPS: {0}")]
+    InvalidHttpsUrl(String),
+    #[error("host no autorizado para descarga ({host}); permitidos: {allowed:?}")]
+    HostNotAllowed { host: String, allowed: &'static [&'static str] },
+    #[error("manifiesto JSON inválido: {0}")]
+    InvalidJson(#[from] serde_json::Error),
+}
+
+/// Comprueba que `offline_mode` no esté activo antes de intentar cualquier conexión de red.
+pub fn ensure_online(offline_mode: bool) -> Result<(), ManifestError> {
+    if offline_mode {
+        Err(ManifestError::OfflineModeEnabled)
+    } else {
+        Ok(())
+    }
+}
+
+/// Valida que la URL use `https://` estricto (puerto 443, sin credenciales `@`,
+/// host perteneciente a `ALLOWED_DOWNLOAD_HOSTS`). Se usa también para validar
+/// cada salto HTTP 30x con `WINHTTP_OPTION_REDIRECT_POLICY_NEVER`.
+pub fn validate_https_download_url(raw_url: &str) -> Result<ParsedHttpsUrl, ManifestError> {
+    let trimmed = raw_url.trim();
+    let without_scheme = strip_ascii_prefix_ignore_case(trimmed, b"https://")
+        .ok_or_else(|| ManifestError::InvalidHttpsUrl(trimmed.to_string()))?;
+
+    let (authority, path_and_query) = match without_scheme.find('/') {
+        Some(idx) => (&without_scheme[..idx], &without_scheme[idx..]),
+        None => (without_scheme, "/"),
+    };
+
+    if authority.is_empty() || authority.contains('@') || authority.contains('?') || authority.contains('#') {
+        return Err(ManifestError::InvalidHttpsUrl(trimmed.to_string()));
+    }
+
+    let (host, port) = match authority.split_once(':') {
+        Some((h, port_str)) => {
+            let parsed_port: u16 = port_str
+                .parse()
+                .map_err(|_| ManifestError::InvalidHttpsUrl(trimmed.to_string()))?;
+            if parsed_port != 443 {
+                return Err(ManifestError::InvalidHttpsUrl(trimmed.to_string()));
+            }
+            (h, parsed_port)
+        }
+        None => (authority, 443),
+    };
+
+    let host_lower = host.to_ascii_lowercase();
+    if !ALLOWED_DOWNLOAD_HOSTS.iter().any(|allowed| *allowed == host_lower) {
+        return Err(ManifestError::HostNotAllowed {
+            host: host_lower,
+            allowed: ALLOWED_DOWNLOAD_HOSTS,
+        });
+    }
+
+    Ok(ParsedHttpsUrl {
+        host: host_lower,
+        port,
+        path_and_query: path_and_query.to_string(),
+    })
+}
+
+pub fn parse_manifest_json(json_str: &str) -> Result<LatestManifest, ManifestError> {
+    let manifest: LatestManifest = serde_json::from_str(json_str)?;
+    Ok(manifest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allows_official_github_https_urls() {
+        let parsed = validate_https_download_url(
+            "HTTPS://github.com/svs0z/SonoraSync/releases/download/v2.0.0/SonoraSync_Engine_2.0.0-win64.zip",
+        )
+        .unwrap();
+        assert_eq!(parsed.host, "github.com");
+        assert_eq!(parsed.port, 443);
+        assert!(parsed.path_and_query.ends_with(".zip"));
+
+        assert!(validate_https_download_url(
+            "https://objects.githubusercontent.com:443/github-production-release-asset/abc"
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn blocks_http_untrusted_hosts_userinfo_and_non_443_ports() {
+        assert!(validate_https_download_url("http://github.com/file.zip").is_err());
+        assert!(validate_https_download_url("https://evil.example.com/file.zip").is_err());
+        assert!(validate_https_download_url("https://user@github.com/file.zip").is_err());
+        assert!(validate_https_download_url("https://github.com:8443/file.zip").is_err());
+        assert!(validate_https_download_url("https://github.com.evil.com/file.zip").is_err());
+    }
+
+    #[test]
+    fn offline_mode_short_circuits() {
+        assert!(matches!(
+            ensure_online(true),
+            Err(ManifestError::OfflineModeEnabled)
+        ));
+        assert!(ensure_online(false).is_ok());
+    }
+}

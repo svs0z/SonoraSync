@@ -1,0 +1,16 @@
+[package]
+name = "karaokesync-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Motor nativo auxiliar en Rust para activos CD, forma de onda y subtítulos de SonoraSync"
+
+[[bin]]
+name = "sonorasync-rs"
+path = "src/main.rs"
+
+[dependencies]
+karaokesync-core = { path = "../karaokesync-core" }
+serde.workspace = true
+serde_json.workspace = true

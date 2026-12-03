@@ -1,0 +1,574 @@
+//! Renderizado puro en Rust de activos RGBA para modo portada:
+//! - Fondo desenfocado (`backdrop.png`) con viñeta cinematográfica.
+//! - Disco circular CD impreso con la portada y orificio central (`disc.png`)
+//!   listo para rotación continua fluida en FFmpeg.
+//! - Carátula acrílica transparente estilo TikTok (`jewel_case.png`) con lomo
+//!   estriado izquierdo, pestañas de sujeción y reflejos especulares.
+//! - Marco clásico cuadrado (`card.png`) para modo portada estándar.
+
+use image::imageops::{resize, FilterType};
+use image::{Rgba, RgbaImage};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use thiserror::Error;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CoverGeometry {
+    pub x: u32,
+    pub y: u32,
+    pub size: u32,
+    pub disc_x: u32,
+    pub disc_y: u32,
+    pub disc_size: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GeneratedCdAssets {
+    pub backdrop_png: String,
+    pub disc_png: Option<String>,
+    pub case_png: Option<String>,
+    pub card_png: Option<String>,
+    pub geometry: CoverGeometry,
+}
+
+pub const JEWEL_CASE_PNG: &[u8] = include_bytes!("../assets/jewel_case.png");
+const JEWEL_CASE_HUB_CX_RATIO: f64 = 0.5020;
+const JEWEL_CASE_HUB_CY_RATIO: f64 = 0.4943;
+const JEWEL_CASE_DISC_DIAMETER_RATIO: f64 = 0.795;
+
+#[derive(Debug, Error)]
+pub enum CdArtError {
+    #[error("error decodificando portada: {0}")]
+    Decode(#[from] image::ImageError),
+    #[error("error de E/S escribiendo activos PNG: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+pub fn resolve_cover_geometry(
+    width: u32,
+    height: u32,
+    layout: &str,
+    cover_size: &str,
+    cover_position: &str,
+    cover_style: &str,
+) -> CoverGeometry {
+    resolve_cover_geometry_custom(
+        width,
+        height,
+        layout,
+        cover_size,
+        cover_position,
+        cover_style,
+        None,
+        None,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_cover_geometry_custom(
+    width: u32,
+    height: u32,
+    layout: &str,
+    cover_size: &str,
+    cover_position: &str,
+    cover_style: &str,
+    cover_x_pct: Option<f64>,
+    cover_y_pct: Option<f64>,
+    cover_scale_pct: Option<f64>,
+) -> CoverGeometry {
+    let size_norm = match cover_size.trim().to_ascii_lowercase().as_str() {
+        "small" | "medium" | "large" | "none" => cover_size.trim().to_ascii_lowercase(),
+        _ => "medium".to_string(),
+    };
+    if size_norm == "none" {
+        return CoverGeometry {
+            x: 0,
+            y: 0,
+            size: 0,
+            disc_x: 0,
+            disc_y: 0,
+            disc_size: 0,
+        };
+    }
+
+    let portrait = layout.trim() == "9:16" || height > width;
+    let frame_size = if let Some(scale_pct) = cover_scale_pct.filter(|v| v.is_finite()) {
+        let ref_dim = width.min(height).max(240) as f64;
+        let scaled = (ref_dim * (scale_pct.clamp(16.0, 92.0) / 100.0)).round() as u32;
+        ((scaled.max(96)) / 2) * 2
+    } else {
+        let card = match (portrait, size_norm.as_str()) {
+            (true, "small") => 300,
+            (true, "large") => 590,
+            (true, _) => 420,
+            (false, "small") => 220,
+            (false, "large") => 520,
+            (false, _) => 320,
+        };
+        card + 16
+    };
+
+    let pos_norm = match cover_position.trim().to_ascii_lowercase().as_str() {
+        "center" | "bottom" => cover_position.trim().to_ascii_lowercase(),
+        _ => "top".to_string(),
+    };
+
+    let y_card = if let Some(yp) = cover_y_pct.filter(|v| v.is_finite()) {
+        let cy = (height as f64) * (yp.clamp(0.0, 100.0) / 100.0);
+        ((cy - (frame_size as f64) * 0.5).round() as i64)
+            .clamp(0, height.saturating_sub(frame_size) as i64) as u32
+    } else {
+        match pos_norm.as_str() {
+            "center" => (height.saturating_sub(frame_size) / 2).max(16),
+            "bottom" => {
+                let margin = if portrait { 180 } else { 85 };
+                height.saturating_sub(frame_size + margin).max(16)
+            }
+            _ => {
+                if size_norm == "large" {
+                    let top_target = if portrait { 130 } else { 44 };
+                    top_target.min(height.saturating_sub(frame_size + 16).max(16))
+                } else if portrait {
+                    185
+                } else {
+                    76
+                }
+            }
+        }
+    };
+
+    let x_card = if let Some(xp) = cover_x_pct.filter(|v| v.is_finite()) {
+        let cx = (width as f64) * (xp.clamp(0.0, 100.0) / 100.0);
+        ((cx - (frame_size as f64) * 0.5).round() as i64)
+            .clamp(0, width.saturating_sub(frame_size) as i64) as u32
+    } else {
+        width.saturating_sub(frame_size) / 2
+    };
+
+    if cover_style.trim().eq_ignore_ascii_case("cd_case") {
+        // Centro calibrado exacto sobre el orificio del husillo de `assets/jewel_case.png`.
+        let disc_size_even = ((((frame_size as f64) * JEWEL_CASE_DISC_DIAMETER_RATIO).round() as u32)
+            / 2
+            * 2)
+        .max(64);
+        let hub_cx = (x_card as f64) + (frame_size as f64) * JEWEL_CASE_HUB_CX_RATIO;
+        let hub_cy = (y_card as f64) + (frame_size as f64) * JEWEL_CASE_HUB_CY_RATIO;
+        let disc_x = ((hub_cx - (disc_size_even as f64) * 0.5).round() as i64)
+            .clamp(0, width.saturating_sub(disc_size_even) as i64) as u32;
+        let disc_y = ((hub_cy - (disc_size_even as f64) * 0.5).round() as i64)
+            .clamp(0, height.saturating_sub(disc_size_even) as i64) as u32;
+        CoverGeometry {
+            x: x_card,
+            y: y_card,
+            size: frame_size,
+            disc_x,
+            disc_y,
+            disc_size: disc_size_even,
+        }
+    } else {
+        CoverGeometry {
+            x: x_card,
+            y: y_card,
+            size: frame_size,
+            disc_x: x_card,
+            disc_y: y_card,
+            disc_size: frame_size,
+        }
+    }
+}
+
+/// Desenfoque separable rápido (3 pasadas de box blur -> ~Gaussiano) sobre RGBA.
+fn fast_separable_blur(img: &RgbaImage, radius: u32, brightness_mul: f32) -> RgbaImage {
+    let w = img.width() as usize;
+    let h = img.height() as usize;
+    if w == 0 || h == 0 || radius == 0 {
+        return img.clone();
+    }
+    let r = radius as usize;
+    let mut cur: Vec<[f32; 3]> = img
+        .pixels()
+        .map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
+        .collect();
+    let mut tmp = vec![[0.0f32; 3]; w * h];
+
+    let passes = 3usize;
+    let div = (r * 2 + 1) as f32;
+    for _ in 0..passes {
+        // Horizontal pass
+        for y in 0..h {
+            let row = y * w;
+            let mut sum = [0.0f32; 3];
+            for k in -(r as isize)..=(r as isize) {
+                let x = k.clamp(0, (w - 1) as isize) as usize;
+                let px = cur[row + x];
+                sum[0] += px[0];
+                sum[1] += px[1];
+                sum[2] += px[2];
+            }
+            for x in 0..w {
+                tmp[row + x] = [sum[0] / div, sum[1] / div, sum[2] / div];
+                let out_x = (x as isize - r as isize).clamp(0, (w - 1) as isize) as usize;
+                let in_x = (x as isize + r as isize + 1).clamp(0, (w - 1) as isize) as usize;
+                let p_out = cur[row + out_x];
+                let p_in = cur[row + in_x];
+                sum[0] += p_in[0] - p_out[0];
+                sum[1] += p_in[1] - p_out[1];
+                sum[2] += p_in[2] - p_out[2];
+            }
+        }
+        // Vertical pass
+        for x in 0..w {
+            let mut sum = [0.0f32; 3];
+            for k in -(r as isize)..=(r as isize) {
+                let y = k.clamp(0, (h - 1) as isize) as usize;
+                let px = tmp[y * w + x];
+                sum[0] += px[0];
+                sum[1] += px[1];
+                sum[2] += px[2];
+            }
+            for y in 0..h {
+                cur[y * w + x] = [sum[0] / div, sum[1] / div, sum[2] / div];
+                let out_y = (y as isize - r as isize).clamp(0, (h - 1) as isize) as usize;
+                let in_y = (y as isize + r as isize + 1).clamp(0, (h - 1) as isize) as usize;
+                let p_out = tmp[out_y * w + x];
+                let p_in = tmp[in_y * w + x];
+                sum[0] += p_in[0] - p_out[0];
+                sum[1] += p_in[1] - p_out[1];
+                sum[2] += p_in[2] - p_out[2];
+            }
+        }
+    }
+
+    let cx = w as f32 * 0.5;
+    let cy = h as f32 * 0.5;
+    let max_d2 = cx * cx + cy * cy;
+    let mut out = RgbaImage::new(w as u32, h as u32);
+    for y in 0..h {
+        for x in 0..w {
+            let dx = x as f32 - cx;
+            let dy = y as f32 - cy;
+            let vig = 1.0 - 0.32 * ((dx * dx + dy * dy) / max_d2);
+            let factor = brightness_mul * vig;
+            let rgb = cur[y * w + x];
+            out.put_pixel(
+                x as u32,
+                y as u32,
+                Rgba([
+                    (rgb[0] * factor).clamp(0.0, 255.0) as u8,
+                    (rgb[1] * factor).clamp(0.0, 255.0) as u8,
+                    (rgb[2] * factor).clamp(0.0, 255.0) as u8,
+                    255,
+                ]),
+            );
+        }
+    }
+    out
+}
+
+fn cover_crop_fill(src: &RgbaImage, dst_w: u32, dst_h: u32) -> RgbaImage {
+    let sw = src.width().max(1) as f64;
+    let sh = src.height().max(1) as f64;
+    let scale = (dst_w as f64 / sw).max(dst_h as f64 / sh);
+    let scaled_w = (sw * scale).ceil().max(dst_w as f64) as u32;
+    let scaled_h = (sh * scale).ceil().max(dst_h as f64) as u32;
+    let resized = resize(src, scaled_w, scaled_h, FilterType::Triangle);
+    let ox = scaled_w.saturating_sub(dst_w) / 2;
+    let oy = scaled_h.saturating_sub(dst_h) / 2;
+    image::imageops::crop_imm(&resized, ox, oy, dst_w, dst_h).to_image()
+}
+
+/// Crea el disco CD circular RGBA recortando la portada, añadiendo el aro acrílico central,
+/// el orificio transparente del eje y un sutil brillo óptico radial.
+fn build_cd_disc_rgba(cover_src: &RgbaImage, disc_size: u32) -> RgbaImage {
+    let square = cover_crop_fill(cover_src, disc_size, disc_size);
+    let mut out = RgbaImage::from_pixel(disc_size, disc_size, Rgba([0, 0, 0, 0]));
+    let center = (disc_size as f32 - 1.0) * 0.5;
+    let r_outer = (disc_size as f32) * 0.492;
+    let r_rim = r_outer * 0.972;
+    let r_hub_outer = r_outer * 0.255;
+    let r_clamp_ring = r_outer * 0.195;
+    let r_hole = r_outer * 0.140;
+
+    for y in 0..disc_size {
+        for x in 0..disc_size {
+            let dx = x as f32 - center;
+            let dy = y as f32 - center;
+            let d = (dx * dx + dy * dy).sqrt();
+            if d > r_outer + 1.2 || d < r_hole - 1.0 {
+                continue;
+            }
+
+            // Anti-aliasing en borde exterior e interior.
+            let cov_outer = ((r_outer + 0.75 - d).clamp(0.0, 1.5)) / 1.5;
+            let cov_hole = ((d - (r_hole - 0.75)).clamp(0.0, 1.5)) / 1.5;
+            let edge_alpha = cov_outer.min(cov_hole);
+            if edge_alpha <= 0.005 {
+                continue;
+            }
+
+            let base = square.get_pixel(x, y);
+            let mut r = base[0] as f32;
+            let mut g = base[1] as f32;
+            let mut b = base[2] as f32;
+            let mut alpha = edge_alpha;
+
+            // Aro plástico semitransparente alrededor del orificio central del CD.
+            if d < r_hub_outer {
+                let mix = if (d - r_clamp_ring).abs() < 1.5 { 0.42 } else { 0.22 };
+                r = r * (1.0 - mix) + 215.0 * mix;
+                g = g * (1.0 - mix) + 225.0 * mix;
+                b = b * (1.0 - mix) + 235.0 * mix;
+                if d < r_clamp_ring && d > r_hole + 1.5 {
+                    alpha *= 0.42;
+                }
+            } else if d > r_rim {
+                // Borde biselado brillante del disco óptico.
+                r = (r * 0.55 + 225.0 * 0.45).min(255.0);
+                g = (g * 0.55 + 232.0 * 0.45).min(255.0);
+                b = (b * 0.55 + 242.0 * 0.45).min(255.0);
+            } else {
+                // Reflejo diagonal sutil de CD físico.
+                let angle = dy.atan2(dx);
+                let sheen = ((angle * 2.0 + 0.8).sin().abs()).powf(6.0) * 32.0;
+                r = (r + sheen).min(255.0);
+                g = (g + sheen).min(255.0);
+                b = (b + sheen).min(255.0);
+            }
+
+            out.put_pixel(
+                x,
+                y,
+                Rgba([r as u8, g as u8, b as u8, (alpha * 255.0).round() as u8]),
+            );
+        }
+    }
+    out
+}
+
+/// Decodifica y redimensiona la carátula acrílica fotorrealista embebida en tiempo
+/// de compilación (`include_bytes!("../assets/jewel_case.png")`) sin depender
+/// de archivos externos en tiempo de ejecución.
+pub fn build_jewel_case_rgba(case_size: u32) -> Result<RgbaImage, CdArtError> {
+    let embedded = image::load_from_memory(JEWEL_CASE_PNG)?.to_rgba8();
+    if embedded.width() == case_size && embedded.height() == case_size {
+        return Ok(embedded);
+    }
+    Ok(resize(&embedded, case_size, case_size, FilterType::Lanczos3))
+}
+
+/// Genera el lienzo oscuro estilo estudio (`#070b12`) con viñeta radial sutil.
+fn build_dark_studio_backdrop(width: u32, height: u32) -> RgbaImage {
+    let mut out = RgbaImage::new(width, height);
+    let w_f = width.max(1) as f32;
+    let h_f = height.max(1) as f32;
+    let cx = w_f * 0.5;
+    let cy = h_f * 0.42;
+    for y in 0..height {
+        let dy = ((y as f32) - cy) / h_f;
+        for x in 0..width {
+            let dx = ((x as f32) - cx) / w_f;
+            let dist = (dx * dx * 1.3 + dy * dy).sqrt().clamp(0.0, 1.0);
+            let glow = (1.0 - dist).powf(2.2);
+            let r = (7.0 + glow * 11.0).round() as u8;
+            let g = (11.0 + glow * 15.0).round() as u8;
+            let b = (18.0 + glow * 22.0).round() as u8;
+            out.put_pixel(x, y, Rgba([r, g, b, 255]));
+        }
+    }
+    out
+}
+
+/// Marco clásico cuadrado con borde oscuro y sutil brillo exterior.
+fn build_square_card_rgba(cover_src: &RgbaImage, card_size: u32) -> RgbaImage {
+    let pad = 6u32;
+    let inner = card_size.saturating_sub(pad * 2).max(16);
+    let art = cover_crop_fill(cover_src, inner, inner);
+    let mut out = RgbaImage::from_pixel(card_size, card_size, Rgba([13, 19, 32, 220]));
+    image::imageops::overlay(&mut out, &art, pad as i64, pad as i64);
+    out
+}
+
+pub struct CdAssetRequest<'a> {
+    pub cover_bytes: &'a [u8],
+    pub width: u32,
+    pub height: u32,
+    pub layout: &'a str,
+    pub cover_size: &'a str,
+    pub cover_position: &'a str,
+    pub cover_style: &'a str,
+    pub backdrop_mode: &'a str,
+    pub cover_x_pct: Option<f64>,
+    pub cover_y_pct: Option<f64>,
+    pub cover_scale_pct: Option<f64>,
+    pub out_dir: &'a Path,
+}
+
+pub fn render_cover_assets_to_dir(req: &CdAssetRequest<'_>) -> Result<GeneratedCdAssets, CdArtError> {
+    fs::create_dir_all(req.out_dir)?;
+    let decoded = image::load_from_memory(req.cover_bytes)?.to_rgba8();
+    let geom = resolve_cover_geometry_custom(
+        req.width,
+        req.height,
+        req.layout,
+        req.cover_size,
+        req.cover_position,
+        req.cover_style,
+        req.cover_x_pct,
+        req.cover_y_pct,
+        req.cover_scale_pct,
+    );
+
+    let backdrop_path: PathBuf = req.out_dir.join("backdrop.png");
+    if req.backdrop_mode.trim().eq_ignore_ascii_case("dark") {
+        let dark_bg = build_dark_studio_backdrop(req.width, req.height);
+        dark_bg.save(&backdrop_path)?;
+    } else {
+        // Para el fondo desenfocado escalamos primero a mitad de resolución (~4x más rápido),
+        // desenfocamos en Rust puro y reescalamos suavemente al tamaño final.
+        let small_w = (req.width / 2).max(160);
+        let small_h = (req.height / 2).max(160);
+        let bg_small = cover_crop_fill(&decoded, small_w, small_h);
+        let brightness = if req.cover_size.trim().eq_ignore_ascii_case("large")
+            && req.cover_position.trim().eq_ignore_ascii_case("center")
+        {
+            0.72f32
+        } else {
+            0.58f32
+        };
+        let blurred_small = fast_separable_blur(&bg_small, 16, brightness);
+        let backdrop = resize(&blurred_small, req.width, req.height, FilterType::Triangle);
+        backdrop.save(&backdrop_path)?;
+    }
+
+    if geom.size == 0 {
+        return Ok(GeneratedCdAssets {
+            backdrop_png: backdrop_path.display().to_string(),
+            disc_png: None,
+            case_png: None,
+            card_png: None,
+            geometry: geom,
+        });
+    }
+
+    if req.cover_style.trim().eq_ignore_ascii_case("cd_case") {
+        let disc = build_cd_disc_rgba(&decoded, geom.disc_size);
+        let disc_path = req.out_dir.join("cd_disc.png");
+        disc.save(&disc_path)?;
+
+        let case_img = build_jewel_case_rgba(geom.size)?;
+        let case_path = req.out_dir.join("jewel_case.png");
+        case_img.save(&case_path)?;
+
+        Ok(GeneratedCdAssets {
+            backdrop_png: backdrop_path.display().to_string(),
+            disc_png: Some(disc_path.display().to_string()),
+            case_png: Some(case_path.display().to_string()),
+            card_png: None,
+            geometry: geom,
+        })
+    } else {
+        let card = build_square_card_rgba(&decoded, geom.size);
+        let card_path = req.out_dir.join("card_cover.png");
+        card.save(&card_path)?;
+
+        Ok(GeneratedCdAssets {
+            backdrop_png: backdrop_path.display().to_string(),
+            disc_png: None,
+            case_png: None,
+            card_png: Some(card_path.display().to_string()),
+            geometry: geom,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    fn sample_png_bytes() -> Vec<u8> {
+        let mut im = RgbaImage::new(120, 120);
+        for (x, y, p) in im.enumerate_pixels_mut() {
+            *p = Rgba([(x * 2) as u8, (y * 2) as u8, 180, 255]);
+        }
+        let mut buf = Vec::new();
+        im.write_to(&mut Cursor::new(&mut buf), image::ImageFormat::Png)
+            .unwrap();
+        buf
+    }
+
+    #[test]
+    fn renders_cd_disc_jewel_case_and_blur_backdrop() {
+        let tmp = std::env::temp_dir().join("ks_cd_art_test");
+        let _ = fs::remove_dir_all(&tmp);
+        let bytes = sample_png_bytes();
+
+        let res = render_cover_assets_to_dir(&CdAssetRequest {
+            cover_bytes: &bytes,
+            width: 720,
+            height: 1280,
+            layout: "9:16",
+            cover_size: "medium",
+            cover_position: "top",
+            cover_style: "cd_case",
+            backdrop_mode: "cover",
+            cover_x_pct: None,
+            cover_y_pct: None,
+            cover_scale_pct: None,
+            out_dir: &tmp,
+        })
+        .unwrap();
+
+        assert!(Path::new(&res.backdrop_png).is_file());
+        let disc_p = Path::new(res.disc_png.as_deref().unwrap());
+        let case_p = Path::new(res.case_png.as_deref().unwrap());
+        assert!(disc_p.is_file());
+        assert!(case_p.is_file());
+
+        let disc_im = image::open(disc_p).unwrap().to_rgba8();
+        // La esquina (0,0) y el centro exacto (agujero del eje) deben ser transparentes.
+        assert_eq!(disc_im.get_pixel(0, 0)[3], 0);
+        assert_eq!(disc_im.get_pixel(disc_im.width() / 2, disc_im.height() / 2)[3], 0);
+
+        let case_im = image::open(case_p).unwrap().to_rgba8();
+        assert_eq!(case_im.width(), res.geometry.size);
+        assert_eq!(case_im.get_pixel(0, 0)[3], 0);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn renders_cd_case_with_dark_studio_and_custom_drag_coords() {
+        let tmp = std::env::temp_dir().join("ks_cd_art_dark_test");
+        let _ = fs::remove_dir_all(&tmp);
+        let bytes = sample_png_bytes();
+
+        let res = render_cover_assets_to_dir(&CdAssetRequest {
+            cover_bytes: &bytes,
+            width: 720,
+            height: 1280,
+            layout: "9:16",
+            cover_size: "medium",
+            cover_position: "center",
+            cover_style: "cd_case",
+            backdrop_mode: "dark",
+            cover_x_pct: Some(50.0),
+            cover_y_pct: Some(36.0),
+            cover_scale_pct: Some(68.0),
+            out_dir: &tmp,
+        })
+        .unwrap();
+
+        assert!(Path::new(res.disc_png.as_deref().unwrap()).is_file());
+        assert!(Path::new(res.case_png.as_deref().unwrap()).is_file());
+        let bg_im = image::open(&res.backdrop_png).unwrap().to_rgba8();
+        // Esquina debe mantenerse oscura (#070b12).
+        assert!(bg_im.get_pixel(4, 4)[0] < 16);
+        assert!(bg_im.get_pixel(4, 4)[2] < 28);
+        assert_eq!(res.geometry.size, 490);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}

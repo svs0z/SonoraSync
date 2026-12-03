@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SonoraSync Studio</title>
+  <style>
+    :root {
+      --bg: #080d16;
+      --surface: #0f1726;
+      --surface-2: #162135;
+      --border: #22324d;
+      --text: #eaf1fb;
+      --muted: #8fa2bd;
+      --accent: #22d3a5;
+      --accent-secondary: #38bdf8;
+      --accent-hover: #18b88e;
+      --btn-ink: #071018;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(640px 360px at 88% 4%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    .shell {
+      width: min(680px, 100%);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px 30px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand img {
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      object-fit: contain;
+    }
+    .brand-title {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .brand-sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .langs {
+      display: flex;
+      gap: 4px;
+      background: var(--bg);
+      padding: 4px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .lang-btn {
+      background: transparent;
+      border: 0;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    .lang-btn.active {
+      background: var(--accent);
+      color: var(--btn-ink);
+    }
+    .status-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 18px;
+    }
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent);
+    }
+    .dot.warn { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
+    .dot.err { background: var(--err); box-shadow: 0 0 8px var(--err); }
+    .title-msg {
+      font-size: 16px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .desc-msg {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .progress-wrap {
+      margin-top: 14px;
+      display: none;
+    }
+    .progress-wrap.visible { display: block; }
+    .progress-track {
+      height: 8px;
+      background: var(--bg);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--accent-secondary));
+      transition: width 0.2s ease;
+    }
+    .progress-label {
+      margin-top: 7px;
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 9px;
+      padding: 10px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+    }
+    .btn:hover:not(:disabled) { border-color: #3a5278; background: #1c2b45; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--btn-ink);
+    }
+    .btn.primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+    .meta-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .path-hint {
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 11px;
+      color: #7c93b5;
+      word-break: break-all;
+      margin-top: 6px;
+    }
+    .error-box {
+      margin-top: 10px;
+      padding: 10px 12px;
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      border-radius: 8px;
+      color: #fecaca;
+      font-size: 12.5px;
+      display: none;
+    }
+    .error-box.visible { display: block; }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <img src="logo.png" alt="SonoraSync" />
+        <div>
+          <div class="brand-title">SonoraSync Studio</div>
+          <div class="brand-sub" id="lbl-sub">Shell nativo Rust + Tauri v2</div>
+        </div>
+      </div>
+      <div class="langs" role="group" aria-label="Idioma">
+        <button class="lang-btn active" data-lang="es">ES</button>
+        <button class="lang-btn" data-lang="en">EN</button>
+        <button class="lang-btn" data-lang="pt">PT</button>
+        <button class="lang-btn" data-lang="fr">FR</button>
+      </div>
+    </header>
+
+    <section class="status-card">
+      <div class="status-row">
+        <span class="badge"><span class="dot" id="status-dot"></span><span id="status-pill">Comprobando...</span></span>
+        <span class="brand-sub" id="version-pill">v2.0.0</span>
+      </div>
+      <div class="title-msg" id="main-title">Iniciando SonoraSync...</div>
+      <p class="desc-msg" id="main-desc">Comprobando si el motor IA local está disponible.</p>
+      <div class="path-hint" id="engine-path"></div>
+
+      <div class="progress-wrap" id="progress-wrap">
+        <div class="progress-track"><div class="progress-bar" id="progress-bar"></div></div>
+        <div class="progress-label">
+          <span id="progress-msg">Preparando...</span>
+          <span id="progress-pct">0 %</span>
+        </div>
+      </div>
+
+      <div class="error-box" id="error-box"></div>
+    </section>
+
+    <div class="actions" id="actions-row" style="display:none;">
+      <button class="btn primary" id="btn-download">Descargar e instalar Motor IA</button>
+      <button class="btn" id="btn-local-zip">Instalar desde .zip local</button>
+      <button class="btn" id="btn-launch" style="display:none;">Abrir Studio</button>
+      <button class="btn" id="btn-updates">Buscar actualizaciones</button>
+    </div>
+
+    <footer class="meta-footer">
+      <label class="toggle">
+        <input type="checkbox" id="chk-offline" />
+        <span id="lbl-offline">Modo sin conexión (bloquear red)</span>
+      </label>
+      <span id="lbl-integrity">Verificación SHA-256 nativa</span>
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
