@@ -22,9 +22,9 @@
 SonoraSync v2.0.0 marca el salto completo a una **aplicación híbrida nativa en Rust + Tauri con Motor IA local**:
 
 - **Núcleo y shell nativos en Rust + Tauri v2 (`crates/` + `sonorasync-rs`)**: extracción ultrarrápida de forma de onda, núcleos DSP para VAD/energía/LRC, compilación de subtítulos `.ass`, verificación SHA-256 y renderizado fotorrealista de CD en carátula acrílica transparente (`include_bytes!`, sin depender de ficheros externos).
-- **Verificación y corrección con IA para LRCLIB / `.lrc`**: compara las marcas `.lrc` frente al stem vocal separado con IA (`ai_adjust_timed_lyrics`) para corregir adelantos, retrasos de estribillo y colas sostenidas.
+- **Verificación y corrección con IA para LRCLIB / `.lrc`**: integra Whisper y `stable-ts` dentro de `SonoraSyncEngine` para contrastar marcas `.lrc` frente a la voz (`ai_adjust_timed_lyrics`) y corregir desfases de versos, palabras huérfanas y colas sostenidas.
 - **Studio minimalista paso a paso**: barra de 4 secciones (`1 Media & Lyrics` · `2 Sync` · `3 Editor` · `4 Video Studio`), logo neutro metálico (obsidiana y platino), temas Neón cohesivos y Selector Cromático HSV/HSL abierto.
-- **Video Studio TikTok / Reels**: reproducción `<video>` sincronizada en vivo, CD giratorio con estuche acrílico realista, fondo Dark Studio o portada difuminada, **arrastre libre en X/Y y escala en esquina para CD, letra y cuenta atrás `● ● ●`**, **21 fuentes de creadores (incluida `Brat`)**, **6 animaciones virales**, **6 relaciones de aspecto (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)** y **recortador visual deslizante** con aguja de reproducción sincronizada.
+- **Video Studio TikTok / Reels**: reproducción `<video>` sincronizada en vivo, CD giratorio con estuche acrílico realista, fondo Dark Studio o portada difuminada, **arrastre libre en X/Y con guías de centralización vertical/horizontal y escala en esquina para CD, carátula, letra y cuenta atrás `● ● ●`**, **21 fuentes de creadores (incluida `Brat`)**, **6 animaciones virales**, **6 relaciones de aspecto (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)** y **recortador visual deslizante** con aguja de reproducción sincronizada.
 
 ## Arquitectura híbrida y lenguajes
 

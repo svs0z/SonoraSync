@@ -22,9 +22,9 @@
 SonoraSync v2.0.0 marks a full architectural leap from standalone Python to a **hybrid native Rust + Tauri desktop application**:
 
 - **Native Rust Core & Tauri v2 Desktop Shell (`crates/` + `sonorasync-rs`)**: hardware-fast audio waveform extraction, DSP energy/VAD/LRC refinement, ASS subtitle building, SHA-256 verification, and photorealistic CD jewel-case rendering (`include_bytes!`, zero external file dependencies).
-- **AI Drift Verification & Correction for LRCLIB / `.lrc`**: compares synced `.lrc` lyrics against the isolated vocal stem with AI (`ai_adjust_timed_lyrics`) to fix early/late verse offsets and sustained word tails automatically.
+- **AI Drift Verification & Correction for LRCLIB / `.lrc`**: bundles Whisper + `stable-ts` directly inside `SonoraSyncEngine` to check `.lrc` timestamps against vocals (`ai_adjust_timed_lyrics`), repairing verse offsets, orphan edge words, and sustained tails.
 - **Minimalist Step-by-Step Studio**: organized into 4 focused tabs (`1 Media & Lyrics` · `2 Sync` · `3 Editor` · `4 Video Studio`) with a neutral obsidian-platinum logo, cohesive Neon themes, glow slider, and open HSV/HSL Color Wheel.
-- **TikTok / Reels MP4 Video Studio**: live synchronized `<video>` playback, photorealistic acrylic jewel case + spinning CD, Dark Studio or blurred cover backdrop, **free X/Y drag & corner resize for CD/cover, lyrics and `● ● ●` countdowns**, **21 creator-ready fonts (including `Brat`)**, **6 trending lyric animations**, **6 aspect ratios (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)**, and a **sliding dual-handle clip trimmer** with synced front-trim playhead.
+- **TikTok / Reels MP4 Video Studio**: live synchronized `<video>` playback, photorealistic acrylic jewel case + spinning CD, Dark Studio or blurred cover backdrop, **free X/Y drag, vertical/horizontal centering snap guides & corner resize for CD/cover, lyrics and `● ● ●` countdowns**, **21 creator-ready fonts (including `Brat`)**, **6 trending lyric animations**, **6 aspect ratios (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)**, and a **sliding dual-handle clip trimmer** with synced front-trim playhead.
 
 ## Hybrid Architecture & Languages
 
