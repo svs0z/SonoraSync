@@ -14,7 +14,7 @@
 
 > [!WARNING]
 > **¿Quieres el instalador listo para usar? Pulsa el botón de arriba.**
-> El instalador (`~4,9 MB`) instala el cascarón nativo **Rust + Tauri v2** (`SonoraSync.exe`) y descarga o verifica el Motor IA local (`~309 MB`) mediante SHA-256 en el primer arranque.
+> El instalador (`~4,9 MB`) instala el cascarón nativo **Rust + Tauri v2** (`SonoraSync.exe`) y descarga o verifica el Motor IA local (`~383 MB`) mediante SHA-256 en el primer arranque.
 > También disponible sin conexión en [**Releases**](https://github.com/svs0z/SonoraSync/releases/latest).
 
 ## Novedades en SonoraSync 2.0.0
@@ -24,7 +24,7 @@ SonoraSync v2.0.0 marca el salto completo a una **aplicación híbrida nativa en
 - **Núcleo y shell nativos en Rust + Tauri v2 (`crates/` + `sonorasync-rs`)**: extracción ultrarrápida de forma de onda, núcleos DSP para VAD/energía/LRC, compilación de subtítulos `.ass`, verificación SHA-256 y renderizado fotorrealista de CD en carátula acrílica transparente (`include_bytes!`, sin depender de ficheros externos).
 - **Verificación y corrección con IA para LRCLIB / `.lrc`**: compara las marcas `.lrc` frente al stem vocal separado con IA (`ai_adjust_timed_lyrics`) para corregir adelantos, retrasos de estribillo y colas sostenidas.
 - **Studio minimalista paso a paso**: barra de 4 secciones (`1 Media & Lyrics` · `2 Sync` · `3 Editor` · `4 Video Studio`), logo neutro metálico (obsidiana y platino), temas Neón cohesivos y Selector Cromático HSV/HSL abierto.
-- **Video Studio TikTok / Reels**: reproducción `<video>` sincronizada en vivo, CD giratorio con estuche acrílico realista, fondo Dark Studio o portada difuminada, **arrastre libre en X/Y y escala en esquina para CD y letra**, **20 fuentes de creadores**, **6 animaciones virales** y **recortador visual deslizante**.
+- **Video Studio TikTok / Reels**: reproducción `<video>` sincronizada en vivo, CD giratorio con estuche acrílico realista, fondo Dark Studio o portada difuminada, **arrastre libre en X/Y y escala en esquina para CD, letra y cuenta atrás `● ● ●`**, **21 fuentes de creadores (incluida `Brat`)**, **6 animaciones virales**, **6 relaciones de aspecto (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)** y **recortador visual deslizante** con aguja de reproducción sincronizada.
 
 ## Arquitectura híbrida y lenguajes
 
@@ -45,7 +45,7 @@ Analiza una canción o un vídeo completamente en tu ordenador y genera:
    sostenidas, los vibratos y los melismas se corten antes de tiempo.
 2. **La letra alineada y vídeo karaoke** cuando la aportas (o auto-subtítulos IA
    desde vídeo): `.lrc`, `.srt`, **`.ass` (barrido `\kf` + cuenta atrás `● ● ●`)**,
-   `.json` y **vídeo `.mp4` karaoke (`16:9` / `9:16`)**. La alineación usa
+   `.json` y **vídeo `.mp4` karaoke (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)**. La alineación usa
    **stable-ts / faster-whisper sobre la pista vocal aislada** (con refinado
    fonético CTC opcional de 20 ms), con ~65 ms de error mediano en la medición
    del proyecto. No transcribe a ciegas, no inventa palabras, no traduce una
@@ -63,7 +63,7 @@ Analiza una canción o un vídeo completamente en tu ordenador y genera:
 | ¿Inventa palabras? | **No**; avisa y marca estimaciones | El ASR puede alucinar, traducir mal o repetir estribillos |
 | Introducciones largas | Instrumental, silencio o ruido | El ASR ciego puede inventar letra o traducciones |
 | `.srt` palabra por palabra | **Sí**, para CapCut Free, DaVinci Resolve y Premiere Pro | Solo en algunos flujos de pago |
-| `.ass` y vídeo MP4 karaoke | **`.ass` (`\kf` + cuenta atrás `● ● ●`)** y **exportación MP4 `16:9` / `9:16`** | Atado a editores online |
+| `.ass` y vídeo MP4 karaoke | **`.ass` (`\kf` + cuenta atrás `● ● ●`)** y **exportación MP4 en 6 formatos (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)** | Atado a editores online |
 | Letras para reproductores | `.lrc` y **LRC mejorado** (`<mm:ss.xx>`) para MusicBee, Navidrome, Plex, AIMP, foobar2000 | Normalmente solo subtítulos de vídeo |
 | Tus datos | Se quedan en tu ordenador | Depende del servicio |
 
@@ -75,13 +75,13 @@ Analiza una canción o un vídeo completamente en tu ordenador y genera:
 4. Elige el preset de precisión, el refinado fonético CTC opcional y los archivos de salida.
 5. Pulsa **Sincronizar**.
 6. Revisa la línea de tiempo: la onda real muestra la amplitud, los bloques verdes son las líneas y la banda cian es la voz detectada. Ajusta en el editor con **Tap-Sync (`T`)** o **bucle por línea**.
-7. Guarda `.lrc`, `.srt`, **`.ass`** y `.json`, exporta un **vídeo karaoke MP4 (`16:9` / `9:16`)**, o pulsa **Copiar LRC** / **Copiar SRT**.
+7. Guarda `.lrc`, `.srt`, **`.ass`** y `.json`, exporta un **vídeo karaoke MP4 (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)**, o pulsa **Copiar LRC** / **Copiar SRT**.
 
 ### Lo más útil de Studio
 
 - **Compatibilidad con vídeos (`.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`, `.m4v`)**, **Subtítulos automáticos con IA (sin necesidad de letra)** y **Extraer audio (`.wav`)** + **Separar voz y fondo (`_vocals.wav` / `_no_vocals.wav`)**.
 - **Exportación `.ass` karaoke (`\kf` palabra por palabra + cuenta atrás automática `● ● ●`)** tras intros o pausas instrumentales ≥ 3,5–4 s.
-- **Exportador de vídeo karaoke MP4 (`16:9` YouTube y `9:16` TikTok/Reels/Shorts)** sobre el vídeo original, carátula difuminada o fondo oscuro, eligiendo audio original, instrumental o solo voz.
+- **Exportador de vídeo karaoke MP4 (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)** sobre el vídeo original, carátula difuminada o fondo oscuro, eligiendo audio original, instrumental o solo voz.
 - Casillas **SRT palabra por palabra (CapCut / Reels / TikTok)** y **LRC mejorado** (`<mm:ss.xx>`).
 - Escenario karaoke en vivo con **resaltado palabra por palabra**, **cuenta atrás `● ● ●`** y **pantalla completa (`F`)**.
 - **Forma de onda real** en el reproductor de 56 barras y en la línea de tiempo (junto a la **banda cian de voz detectada** debajo de los bloques verdes).
@@ -109,7 +109,7 @@ python tools/validate_subtitles.py cancion.lrc cancion.srt cancion.ass
 ## Instalación
 
 1. Descarga **`SonoraSync_Setup_2.0.0-win64.exe`** (~4,9 MB) desde Releases y ejecútalo.
-2. En el primer arranque, deja que SonoraSync descargue el Motor IA verificado con SHA-256 (~309 MB) o elige `SonoraSync_Engine_2.0.0-win64.zip` en local.
+2. En el primer arranque, deja que SonoraSync descargue el Motor IA verificado con SHA-256 (~383 MB) o elige `SonoraSync_Engine_2.0.0-win64.zip` en local.
 3. Carga una canción o vídeo y disfruta de SonoraSync Studio.
 
 La primera canción tarda unos minutos (descarga de modelos y Demucs). Repetir la

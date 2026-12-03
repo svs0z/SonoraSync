@@ -93,20 +93,24 @@ pub fn resolve_cover_geometry_custom(
         };
     }
 
-    let portrait = layout.trim() == "9:16" || height > width;
+    let portrait = height > width || layout.trim() == "9:16";
+    let ref_dim = width.min(height).max(240);
     let frame_size = if let Some(scale_pct) = cover_scale_pct.filter(|v| v.is_finite()) {
-        let ref_dim = width.min(height).max(240) as f64;
-        let scaled = (ref_dim * (scale_pct.clamp(16.0, 92.0) / 100.0)).round() as u32;
+        let scaled = ((ref_dim as f64) * (scale_pct.clamp(16.0, 92.0) / 100.0)).round() as u32;
         ((scaled.max(96)) / 2) * 2
     } else {
-        let card = match (portrait, size_norm.as_str()) {
-            (true, "small") => 300,
-            (true, "large") => 590,
-            (true, _) => 420,
-            (false, "small") => 220,
-            (false, "large") => 520,
-            (false, _) => 320,
+        let ratio = match size_norm.as_str() {
+            "small" => {
+                if portrait { 0.416 } else { 0.305 }
+            }
+            "large" => {
+                if portrait { 0.819 } else { 0.722 }
+            }
+            _ => {
+                if portrait { 0.583 } else { 0.444 }
+            }
         };
+        let card = (((ref_dim as f64) * ratio).round() as u32 / 2 * 2).min(height.saturating_sub(64));
         card + 16
     };
 
@@ -123,17 +127,17 @@ pub fn resolve_cover_geometry_custom(
         match pos_norm.as_str() {
             "center" => (height.saturating_sub(frame_size) / 2).max(16),
             "bottom" => {
-                let margin = if portrait { 180 } else { 85 };
+                let margin = ((height as f64) * if portrait { 0.14 } else { 0.118 }).round() as u32;
                 height.saturating_sub(frame_size + margin).max(16)
             }
             _ => {
                 if size_norm == "large" {
-                    let top_target = if portrait { 130 } else { 44 };
+                    let top_target = ((height as f64) * if portrait { 0.102 } else { 0.061 }).round() as u32;
                     top_target.min(height.saturating_sub(frame_size + 16).max(16))
                 } else if portrait {
-                    185
+                    ((height as f64) * 0.145).round() as u32
                 } else {
-                    76
+                    ((height as f64) * 0.106).round() as u32
                 }
             }
         }
@@ -570,5 +574,14 @@ mod tests {
         assert_eq!(res.geometry.size, 490);
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn resolves_proportional_geometry_for_multi_aspect_ratios() {
+        for (layout, w, h) in [("1:1", 1080, 1080), ("4:5", 864, 1080), ("21:9", 1512, 648)] {
+            let geom = resolve_cover_geometry(w, h, layout, "medium", "top", "cd_case");
+            assert!(geom.size > 0 && geom.x + geom.size <= w && geom.y + geom.size <= h);
+            assert!(geom.disc_size > 0 && geom.disc_x + geom.disc_size <= w);
+        }
     }
 }

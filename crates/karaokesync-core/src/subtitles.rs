@@ -176,9 +176,19 @@ pub fn clip_lines_to_window(
             }
         }
 
+        let clipped_txt = if !new_words.is_empty() && new_words.len() < line.words.len() {
+            new_words
+                .iter()
+                .map(|w| w.word.as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+        } else {
+            txt
+        };
+
         out.push(LyricLine {
             index: out.len(),
-            text: txt,
+            text: clipped_txt,
             start_ms: new_start,
             end_ms: new_end,
             words: new_words,
@@ -208,10 +218,18 @@ fn syllable_estimate(word: &str) -> usize {
     count.max(1)
 }
 
-fn ass_karaoke_payload(line: &LyricLine, start_ms: i64, end_ms: i64, opts: &AssStyleOptions) -> String {
+fn ass_karaoke_payload(
+    line: &LyricLine,
+    start_ms: i64,
+    end_ms: i64,
+    opts: &AssStyleOptions,
+    lowercase: bool,
+) -> String {
     let tx = |s: &str| {
         if opts.uppercase {
             ass_escape(&s.to_uppercase())
+        } else if lowercase {
+            ass_escape(&s.to_lowercase())
         } else {
             ass_escape(s)
         }
@@ -363,6 +381,15 @@ pub fn build_ass(
             norm
         }
     };
+    let is_brat = matches!(
+        font_clean.to_ascii_lowercase().as_str(),
+        "brat" | "brat (charli xcx)"
+    );
+    let ass_font_name = if is_brat {
+        "Arial Narrow".to_string()
+    } else {
+        font_clean
+    };
 
     let text_col = hex_to_ass_color_with_alpha(&opts.text_color, opts.text_opacity, "ffffff");
     let high_col = hex_to_ass_color_with_alpha(&opts.highlight_color, opts.text_opacity, "22d3a5");
@@ -374,8 +401,16 @@ pub fn build_ass(
     let outline_col = scaled_ass_color("120B07", outline_alpha, opts.text_opacity);
     let back_col = scaled_ass_color("000000", 0.50, opts.text_opacity);
 
-    let bold_flag = if opts.bold { -1 } else { 0 };
+    let bold_flag = if is_brat {
+        0
+    } else if opts.bold {
+        -1
+    } else {
+        0
+    };
     let italic_flag = if opts.italic { -1 } else { 0 };
+    let scale_x = if is_brat { 88 } else { 100 };
+    let char_spacing = if is_brat { -1 } else { 0 };
 
     let pos_norm = match opts.position.trim().to_ascii_lowercase().as_str() {
         "middle" | "center" => "center",
@@ -447,17 +482,26 @@ pub fn build_ass(
         title_joined
     };
 
-    let outline_px = if opts.tiktok_glow || anim_norm == "fade_glow" || anim_norm == "glow" {
-        "2.2"
+    let (outline_px, shadow_px) = if is_brat {
+        ("1.2", "0")
+    } else if opts.tiktok_glow || anim_norm == "fade_glow" || anim_norm == "glow" {
+        ("2.2", "2.8")
     } else {
-        "3"
+        ("3", "2")
     };
-    let shadow_px = if opts.tiktok_glow || anim_norm == "fade_glow" || anim_norm == "glow" {
-        "2.8"
-    } else {
-        "2"
+    let mut anim_prefix = anim_override_prefix(opts, pos_override, res_y);
+    if is_brat && !anim_prefix.contains("\\blur") {
+        if anim_prefix.is_empty() {
+            anim_prefix = "{\\blur1.3}".to_string();
+        } else if anim_prefix.ends_with('}') {
+            anim_prefix.pop();
+            anim_prefix.push_str("\\blur1.3}");
+        }
+    }
+    let cd_pos_prefix = match (has_free_pos, pos_override) {
+        (true, Some((px, py))) => format!("{{\\an5\\pos({px},{py})}}"),
+        _ => String::new(),
     };
-    let anim_prefix = anim_override_prefix(opts, pos_override, res_y);
 
     let mut out = String::with_capacity(2048);
     let _ = writeln!(out, "[Script Info]");
@@ -477,7 +521,7 @@ pub fn build_ass(
     );
     let _ = writeln!(
         out,
-        "Style: Karaoke,{font_clean},{font_px},{primary_col},{secondary_col},{outline_col},{back_col},{bold_flag},{italic_flag},0,0,100,100,0,0,1,{outline_px},{shadow_px},{align},48,48,{margin_v},1"
+        "Style: Karaoke,{ass_font_name},{font_px},{primary_col},{secondary_col},{outline_col},{back_col},{bold_flag},{italic_flag},0,0,{scale_x},100,{char_spacing},0,1,{outline_px},{shadow_px},{align},48,48,{margin_v},1"
     );
     let _ = writeln!(
         out,
@@ -518,7 +562,7 @@ pub fn build_ass(
                     if t1 > t0 && t0 < start_ms {
                         let _ = writeln!(
                             out,
-                            "Dialogue: 1,{},{},Countdown,,0,0,0,,{sym}",
+                            "Dialogue: 1,{},{},Countdown,,0,0,0,,{cd_pos_prefix}{sym}",
                             format_ass_timestamp(t0),
                             format_ass_timestamp(t1),
                         );
@@ -527,7 +571,7 @@ pub fn build_ass(
             }
         }
 
-        let payload = ass_karaoke_payload(line, start_ms, end_ms, opts);
+        let payload = ass_karaoke_payload(line, start_ms, end_ms, opts, is_brat);
         let _ = writeln!(
             out,
             "Dialogue: 0,{},{},Karaoke,,0,0,0,,{anim_prefix}{payload}",
@@ -654,5 +698,37 @@ mod tests {
             &HashMap::new(),
         );
         assert!(slide_ass.contains("\\move(360,"));
+    }
+
+    #[test]
+    fn build_ass_free_pos_places_countdown_dots_at_drag_coordinates_and_supports_brat() {
+        let lines = vec![LyricLine {
+            index: 0,
+            text: "Number One Party".to_string(),
+            start_ms: 5000,
+            end_ms: 8200,
+            words: vec![
+                WordTiming { word: "Number".to_string(), start_ms: 5000, end_ms: 6000, score: None },
+                WordTiming { word: "One".to_string(), start_ms: 6000, end_ms: 7000, score: None },
+                WordTiming { word: "Party".to_string(), start_ms: 7000, end_ms: 8200, score: None },
+            ],
+        }];
+
+        let ass = build_ass(
+            &lines,
+            &AssStyleOptions {
+                play_res_x: 1512,
+                play_res_y: 648,
+                font_name: "Brat".to_string(),
+                text_x_pct: Some(70.0),
+                text_y_pct: Some(50.0),
+                ..Default::default()
+            },
+            &HashMap::new(),
+        );
+        assert!(ass.contains("Style: Karaoke,Arial Narrow,"));
+        assert!(ass.contains(",0,0,0,0,88,100,-1,"));
+        assert!(ass.contains("{\\an5\\pos(1058,324)}● ● ●"));
+        assert!(ass.contains("number") && ass.contains("party"));
     }
 }

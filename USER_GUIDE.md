@@ -61,7 +61,7 @@ denied”* even though installation went well. If that happens:
 
 1. Download **`SonoraSync_Setup_2.0.0-win64.exe`** (~4.9 MB) from the *Releases* page.
 2. Run the installer, accept the license terms, and install SonoraSync (no administrator privileges required).
-3. On first launch, let **SonoraSync** download the SHA-256 verified local AI Engine (~309 MB) once, or select `SonoraSync_Engine_2.0.0-win64.zip` offline.
+3. On first launch, let **SonoraSync** download the SHA-256 verified local AI Engine (~383 MB) once, or select `SonoraSync_Engine_2.0.0-win64.zip` offline.
 
 No Python, ffmpeg or separate tools are required: everything runs inside the native Rust + Tauri shell.
 
@@ -80,7 +80,7 @@ application window (backed by Rust `sonorasync-rs` + local AI engine):
 - use the live karaoke stage with word-by-word highlighting, **`● ● ●` countdowns** and **Fullscreen (`F`)**;
 - see the **real audio waveform** and the cyan VAD vocal band under the green lyric blocks in the timeline;
 - choose **Word-by-word SRT (CapCut / Reels / TikTok)**, **Enhanced LRC** and **`.ass` karaoke (`\kf`)**;
-- render **MP4 karaoke videos (`16:9` or `9:16`)** with a **TikTok-style spinning CD inside a photorealistic acrylic jewel case**, Dark Studio or blurred cover backdrop, **free X/Y drag & corner resize for CD and lyrics**, **20 creator fonts**, **6 viral animations**, a **sliding Clipchamp-style clip trimmer**, **open HSV Color Wheel**, and **neutral metallic branding + customizable Neon themes**;
+- render **MP4 karaoke videos (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)** with a **TikTok-style spinning CD inside a photorealistic acrylic jewel case**, Dark Studio or blurred cover backdrop, **free X/Y drag & corner resize for CD, lyrics and `● ● ●` countdowns**, **21 creator fonts (including `Brat`)**, **6 viral animations**, a **sliding Clipchamp-style clip trimmer**, **open HSV Color Wheel**, and **neutral metallic branding + customizable Neon themes**;
 - drag audio, video or lyric files directly onto the window;
 - fix timings with **Tap-Sync (`T`)** or **per-line loop**, press **Copy LRC** / **Copy SRT**, and save `.lrc`, `.srt`, `.ass` and `.json`.
 
@@ -201,7 +201,7 @@ The editor lets you:
 - undo with `Ctrl+Z`;
 - press **Copy LRC** / **Copy SRT** to copy to the clipboard;
 - save `.lrc`, `.srt`, `.ass` and `.json` directly to the output folder;
-- render a ready-to-share **Export MP4** karaoke video (**16:9** desktop/YouTube or **9:16** TikTok/Reels/Shorts, with original video, blurred cover art or dark studio backdrop and original or instrumental audio).
+- render a ready-to-share **Export MP4** karaoke video (**`16:9`**, **`9:16`**, **`1:1`**, **`4:5`**, **`4:3`**, or **`21:9`** for YouTube, TikTok/Reels/Shorts, Instagram, and ultrawide, with original video, blurred cover art or dark studio backdrop and original or instrumental audio).
 
 ---
 
@@ -604,7 +604,7 @@ timings are estimates, check them by ear or fix them in the editor.
 | `<name>.lrc` | **Karaoke.** Copy it next to the song with the same name; the player shows synchronized lyrics (AIMP, foobar2000, MusicBee, Poweramp on Android, VLC…) |
 | `<name>.srt` | **Subtitles.** Open it with the video in VLC (drag and drop → *Subtitle → Add subtitle file*). Upload it to YouTube or import it into CapCut/DaVinci/Premiere |
 | `<name>.ass` | **Karaoke subtitles.** Smooth `\kf` word sweep and `● ● ●` vocal countdowns for Aegisub, VLC, MPV or ffmpeg burn-in |
-| `<name>_karaoke.mp4` | **Ready-to-upload karaoke video.** Generated from Studio (**🎬 Export MP4**) in `16:9` or `9:16` with original video, blurred cover art or dark backdrop |
+| `<name>_karaoke.mp4` | **Ready-to-upload karaoke video.** Generated from Studio (**🎬 Export MP4**) in `16:9`, `9:16`, `1:1`, `4:5`, `4:3` or `21:9` with original video, blurred cover art or dark backdrop |
 | Enhanced `.lrc` | Word-level `<mm:ss.xx>` tags for compatible karaoke players |
 | `<name>.json` | The same data in machine-readable form |
 | `<name>_editor.html` | Standalone timing editor |

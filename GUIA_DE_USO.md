@@ -56,7 +56,7 @@ activado, y entonces verás errores de tipo *"No module named 'numpy'"* o
 
 1. Descarga **`SonoraSync_Setup_2.0.0-win64.exe`** (~4,9 MB) desde la página de *Releases*.
 2. Ejecuta el instalador, acepta los términos de licencia e instala SonoraSync (sin privilegios de administrador obligatorios).
-3. En el primer arranque, deja que **SonoraSync** descargue una sola vez el Motor IA local verificado con SHA-256 (~309 MB), o instala desde `SonoraSync_Engine_2.0.0-win64.zip` sin conexión.
+3. En el primer arranque, deja que **SonoraSync** descargue una sola vez el Motor IA local verificado con SHA-256 (~383 MB), o instala desde `SonoraSync_Engine_2.0.0-win64.zip` sin conexión.
 
 No hay que instalar Python, ni ffmpeg, ni herramientas aparte: el cascarón nativo en Rust + Tauri se encarga de todo.
 
@@ -75,7 +75,7 @@ nativa (cascarón Rust + Tauri y binario rápido `sonorasync-rs`):
 - usa el escenario karaoke en vivo con resaltado palabra por palabra, **cuenta atrás `● ● ●`** y **pantalla completa (`F`)**;
 - mira la **onda real del audio** y la banda cian de voz detectada por el VAD debajo de los bloques verdes;
 - elige **SRT palabra por palabra (CapCut / Reels / TikTok)**, **LRC mejorado** y **`.ass` karaoke (`\kf`)**;
-- exporta **vídeos karaoke `.mp4` (`16:9` y `9:16`)** con **CD giratorio en carátula acrílica transparente estilo TikTok**, fondo Dark Studio o portada desenfocada, **arrastre libre en X/Y y escala de CD y letra**, **20 fuentes de creadores**, **6 animaciones virales**, **recortador deslizante de clip**, **círculo cromático abierto** y **temas neón personalizables con logo neutro**;
+- exporta **vídeos karaoke `.mp4` (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)** con **CD giratorio en carátula acrílica transparente estilo TikTok**, fondo Dark Studio o portada desenfocada, **arrastre libre en X/Y y escala de CD, letra y cuenta atrás `● ● ●`**, **21 fuentes de creadores (incluida `Brat`)**, **6 animaciones virales**, **recortador deslizante de clip**, **círculo cromático abierto** y **temas neón personalizables con logo neutro**;
 - arrastra el audio, vídeo o la letra directamente sobre la ventana;
 - corrige los tiempos con **Tap-Sync (`T`)** o **bucle por línea**, pulsa **Copiar LRC** / **Copiar SRT** y guarda `.lrc`, `.srt`, `.ass` y `.json`.
 

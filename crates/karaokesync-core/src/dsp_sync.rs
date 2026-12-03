@@ -468,8 +468,8 @@ fn syllable_count_word(word: &str) -> usize {
 /// Refina inicios, cierres y palabras de líneas LRC frente a un stem vocal PCM `f32`:
 /// - Detecta ataque temprano hasta 140 ms antes si hay silencio previo limpio (>= 260 ms).
 /// - Ajusta inicio hacia adelante hasta 1200 ms si la marca cae en silencio previo al verso.
-/// - Cierra la cola de frase tras 425 ms de silencio sostenido (en lugar de 650 ms),
-///   evitando que la barra de barrido se quede colgada en silencios instrumentales.
+/// - Cierra la cola de frase solo tras >= 1,35 s de silencio sostenido (evitando
+///   recortar pausas respiratorias breves de 400–800 ms dentro del mismo verso).
 /// - Mapea los sub-tramos activos de energía vocal a las palabras por peso silábico.
 pub fn refine_lrc_with_vocal_pcm(
     mut lines: Vec<LyricLine>,
@@ -512,7 +512,7 @@ pub fn refine_lrc_with_vocal_pcm(
         };
     }
     let thr = (noise_floor + 9.0).max(speech_p90 - 20.0);
-    let silent_close_frames = ((425.0 / (hop_ms as f64)).round() as usize).max(12);
+    let silent_close_frames = ((1350.0 / (hop_ms as f64)).round() as usize).max(36);
     let micro_bridge_frames = ((225.0 / (hop_ms as f64)).round() as usize).max(5);
 
     let mut refined_count = 0usize;
@@ -793,5 +793,30 @@ mod tests {
         assert_eq!(res.refined_count, 1);
         assert_eq!(res.lines[0].words.len(), 3);
         assert!(res.lines[0].end_ms <= 2600);
+    }
+
+    #[test]
+    fn refine_lrc_preserves_mid_phrase_pause() {
+        let sr = 16000u32;
+        let mut pcm = vec![0.0f32; sr as usize * 7];
+        // Primer grupo [1.0s..2.0s], respiración intra-verso 500ms, segundo grupo [2.5s..4.3s], silencio hasta 7.0s
+        for (i, s) in pcm.iter_mut().enumerate() {
+            let active = (16000..32000).contains(&i) || (40000..68800).contains(&i);
+            *s = if active {
+                0.35 * ((i as f32 * 0.09).sin())
+            } else {
+                0.0008 * ((i as f32 * 0.03).cos())
+            };
+        }
+        let lines = vec![LyricLine {
+            index: 0,
+            text: "Number one party anthem yeah yeah".to_string(),
+            start_ms: 1000,
+            end_ms: 6800,
+            words: vec![],
+        }];
+        let res = refine_lrc_with_vocal_pcm(lines, &pcm, sr, 25);
+        assert_eq!(res.refined_count, 1);
+        assert!(res.lines[0].end_ms >= 4200 && res.lines[0].end_ms <= 4700);
     }
 }

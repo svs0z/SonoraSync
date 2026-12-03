@@ -14,7 +14,7 @@
 
 > [!WARNING]
 > **Want the ready-to-run Windows installer? Use the download button above.**
-> The installer (`~4.9 MB`) sets up the native **Rust + Tauri v2** desktop shell (`SonoraSync.exe`) and downloads/verifies the local AI Engine (`~309 MB`) automatically via SHA-256 on first run.
+> The installer (`~4.9 MB`) sets up the native **Rust + Tauri v2** desktop shell (`SonoraSync.exe`) and downloads/verifies the local AI Engine (`~383 MB`) automatically via SHA-256 on first run.
 > [**Releases**](https://github.com/svs0z/SonoraSync/releases/latest) also provides the offline engine archive.
 
 ## What's New in SonoraSync 2.0.0
@@ -24,7 +24,7 @@ SonoraSync v2.0.0 marks a full architectural leap from standalone Python to a **
 - **Native Rust Core & Tauri v2 Desktop Shell (`crates/` + `sonorasync-rs`)**: hardware-fast audio waveform extraction, DSP energy/VAD/LRC refinement, ASS subtitle building, SHA-256 verification, and photorealistic CD jewel-case rendering (`include_bytes!`, zero external file dependencies).
 - **AI Drift Verification & Correction for LRCLIB / `.lrc`**: compares synced `.lrc` lyrics against the isolated vocal stem with AI (`ai_adjust_timed_lyrics`) to fix early/late verse offsets and sustained word tails automatically.
 - **Minimalist Step-by-Step Studio**: organized into 4 focused tabs (`1 Media & Lyrics` · `2 Sync` · `3 Editor` · `4 Video Studio`) with a neutral obsidian-platinum logo, cohesive Neon themes, glow slider, and open HSV/HSL Color Wheel.
-- **TikTok / Reels MP4 Video Studio**: live synchronized `<video>` playback, photorealistic acrylic jewel case + spinning CD, Dark Studio or blurred cover backdrop, **free X/Y drag & corner resize for both CD/cover and lyrics**, **20 creator-ready fonts**, **6 trending lyric animations**, and a **sliding dual-handle clip trimmer**.
+- **TikTok / Reels MP4 Video Studio**: live synchronized `<video>` playback, photorealistic acrylic jewel case + spinning CD, Dark Studio or blurred cover backdrop, **free X/Y drag & corner resize for CD/cover, lyrics and `● ● ●` countdowns**, **21 creator-ready fonts (including `Brat`)**, **6 trending lyric animations**, **6 aspect ratios (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)**, and a **sliding dual-handle clip trimmer** with synced front-trim playhead.
 
 ## Hybrid Architecture & Languages
 
@@ -46,8 +46,8 @@ It analyzes a song or video completely on your computer and produces:
    vibratos and melismas from being cut off early.
 2. **Aligned lyrics & karaoke media** when you provide lyrics (or local AI
    auto-subtitles from video): `.lrc`, `.srt`, **`.ass` (`\kf` sweep + `● ● ●`
-   countdown)**, `.json`, and ready-to-share **`.mp4` karaoke video (`16:9` /
-   `9:16`)**. The alignment uses **stable-ts / faster-whisper forced
+   countdown)**, `.json`, and ready-to-share **`.mp4` karaoke video (`16:9`,
+   `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)**. The alignment uses **stable-ts / faster-whisper forced
    alignment** on the isolated vocal track (with optional 20 ms phonetic CTC
    refinement), with ~65 ms median error in the measured run. It does not
    blindly transcribe, invent words, translate a long intro into the wrong
@@ -65,7 +65,7 @@ It analyzes a song or video completely on your computer and produces:
 | Invents words? | **No**; it warns and marks estimates | ASR can hallucinate, translate the wrong language or loop |
 | Long intros | Classified as instrumental, silence or noise | Blind ASR may invent lyrics or translations |
 | Word-by-word `.srt` | **Yes**, for CapCut Free, DaVinci Resolve and Premiere Pro | Some paid workflows only |
-| `.ass` & MP4 video export | **`.ass` (`\kf` + `● ● ●` countdown)** & **`16:9` / `9:16` MP4 export** | Tied to online editor export |
+| `.ass` & MP4 video export | **`.ass` (`\kf` + `● ● ●` countdown)** & **6-ratio MP4 export (`16:9` / `9:16` / `1:1` / `4:5` / `4:3` / `21:9`)** | Tied to online editor export |
 | Music-player lyrics | `.lrc` and **Enhanced LRC** (`<mm:ss.xx>`) for MusicBee, Navidrome, Plex, AIMP, foobar2000 | Usually video captions only |
 | Your data | Stays on your computer | Depends on the service |
 
@@ -77,13 +77,13 @@ It analyzes a song or video completely on your computer and produces:
 4. Choose the precision preset, optional 20 ms CTC refinement, and the outputs.
 5. Press **Synchronize**.
 6. Review the timeline: the real waveform shows audio amplitude, green blocks are lyric lines, the cyan band is detected singing. Fine-tune in the editor with **Tap-Sync (`T`)** or **per-line loop**.
-7. Save `.lrc`, `.srt`, **`.ass`**, `.json`, render a **`16:9` / `9:16` MP4** karaoke video, or press **Copy LRC** / **Copy SRT**.
+7. Save `.lrc`, `.srt`, **`.ass`**, `.json`, render a **6-ratio MP4 (`16:9` / `9:16` / `1:1` / `4:5` / `4:3` / `21:9`)** karaoke video, or press **Copy LRC** / **Copy SRT**.
 
 ### Studio highlights
 
 - **Video compatibility (`.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`, `.m4v`)**, **Auto-subtitles with AI (no lyrics needed)**, and **Extract audio (`.wav`)** + **Separate vocals & background (`_vocals.wav` / `_no_vocals.wav`)**.
 - **`.ass` Karaoke export (`\kf` progressive sweep + automatic `● ● ●` countdown)** after intros or instrumental gaps ≥ 3.5–4 s.
-- **MP4 Karaoke Video Export (`16:9` YouTube & `9:16` TikTok/Reels/Shorts)** with original video, blurred cover art, or dark background, plus original/instrumental/vocals track selection.
+- **MP4 Karaoke Video Export (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)** with original video, blurred cover art, or dark background, plus original/instrumental/vocals track selection.
 - **Word-by-word SRT (CapCut / Reels / TikTok)** and **Enhanced LRC** (`<mm:ss.xx>`) checkboxes.
 - **Live karaoke stage** with **word-by-word highlighting**, **`● ● ●` countdown**, and **Fullscreen (`F`)**.
 - **Real audio waveform** in both the 56-bar player and the interactive timeline (paired with the **cyan VAD vocal band** under green lyric blocks).
@@ -110,7 +110,7 @@ python tools/validate_subtitles.py song.lrc song.srt song.ass
 ## Installation
 
 1. Download **`SonoraSync_Setup_2.0.0-win64.exe`** (~4.9 MB) from Releases and run it.
-2. On first launch, let SonoraSync download the SHA-256 verified AI Engine (~309 MB) or pick `SonoraSync_Engine_2.0.0-win64.zip` offline.
+2. On first launch, let SonoraSync download the SHA-256 verified AI Engine (~383 MB) or pick `SonoraSync_Engine_2.0.0-win64.zip` offline.
 3. Load a song or video and enjoy SonoraSync Studio.
 
 The first song takes a few minutes (models download and Demucs runs). Repeating
