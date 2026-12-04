@@ -1799,7 +1799,7 @@ dependencies = [
 
 [[package]]
 name = "karaokesync-cli"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "karaokesync-core",
  "serde",
@@ -1808,7 +1808,7 @@ dependencies = [
 
 [[package]]
 name = "karaokesync-core"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "image",
  "serde",
@@ -1820,7 +1820,7 @@ dependencies = [
 
 [[package]]
 name = "karaokesync-desktop"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "karaokesync-core",
  "serde",
@@ -1831,6 +1831,13 @@ dependencies = [
  "thiserror 2.0.21",
  "windows-sys 0.59.0",
  "zip",
+]
+
+[[package]]
+name = "karaokesync-native"
+version = "2.1.0"
+dependencies = [
+ "karaokesync-core",
 ]
 
 [[package]]

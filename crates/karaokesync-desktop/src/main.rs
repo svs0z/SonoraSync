@@ -70,6 +70,36 @@ async fn check_for_updates(
         .map_err(|e| format!("Error interno de tarea: {e}"))?
 }
 
+#[tauri::command]
+fn get_saved_prefs() -> serde_json::Value {
+    EngineManager::load_saved_prefs()
+}
+
+#[tauri::command]
+async fn reset_app(
+    mode: String,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    let eng = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || eng.reset_app(&mode))
+        .await
+        .map_err(|e| format!("Error interno de tarea: {e}"))?
+}
+
+#[tauri::command]
+async fn install_desktop_update(
+    app: AppHandle,
+    manifest_url: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || {
+        eng.download_and_run_desktop_update(&app, manifest_url.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Error interno de tarea: {e}"))?
+}
+
 fn main() {
     let engine = Arc::new(EngineManager::default());
     let engine_for_events = Arc::clone(&engine);
@@ -84,6 +114,9 @@ fn main() {
             install_engine_zip,
             download_and_install_engine,
             check_for_updates,
+            get_saved_prefs,
+            reset_app,
+            install_desktop_update,
         ])
         .on_window_event(move |_window, event| {
             if matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed) {

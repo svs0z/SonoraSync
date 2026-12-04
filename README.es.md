@@ -3,7 +3,7 @@
 🌐 [English](README.md) | **Español** | [User Guide (EN)](USER_GUIDE.md) | [Guía de uso (ES)](GUIA_DE_USO.md)
 
 <p align="center">
-  <a href="https://github.com/svs0z/SonoraSync/releases/download/v2.0.0/SonoraSync_Setup_2.0.0-win64.exe">
+  <a href="https://github.com/svs0z/SonoraSync/releases/download/v2.1.0/SonoraSync_Setup_2.1.0-win64.exe">
     <img src="https://img.shields.io/badge/Descargar_para_Windows-4.9_MB_Setup-2f6f4f?style=for-the-badge" alt="Descargar SonoraSync para Windows">
   </a>
 </p>
@@ -14,26 +14,26 @@
 
 > [!WARNING]
 > **¿Quieres el instalador listo para usar? Pulsa el botón de arriba.**
-> El instalador (`~4,9 MB`) instala el cascarón nativo **Rust + Tauri v2** (`SonoraSync.exe`) y descarga o verifica el Motor IA local (`~383 MB`) mediante SHA-256 en el primer arranque.
+> El instalador (`~4,9 MB`) instala el cascarón nativo **Rust + Tauri v2** (`SonoraSync.exe`) y descarga o verifica el Motor IA aligerado (`~309 MB`) mediante WinHTTP paralelo de 6 flujos + SHA-256 en el primer arranque.
 > También disponible sin conexión en [**Releases**](https://github.com/svs0z/SonoraSync/releases/latest).
 
-## Novedades en SonoraSync 2.0.0
+## Novedades en SonoraSync 2.1.0
 
-SonoraSync v2.0.0 marca el salto completo a una **aplicación híbrida nativa en Rust + Tauri con Motor IA local**:
+SonoraSync v2.1.0 consolida la **aplicación híbrida nativa en Rust + Tauri v2 con Motor IA local**:
 
-- **Núcleo y shell nativos en Rust + Tauri v2 (`crates/` + `sonorasync-rs`)**: extracción ultrarrápida de forma de onda, núcleos DSP para VAD/energía/LRC, compilación de subtítulos `.ass`, verificación SHA-256 y renderizado fotorrealista de CD en carátula acrílica transparente (`include_bytes!`, sin depender de ficheros externos).
-- **Verificación y corrección con IA para LRCLIB / `.lrc`**: integra Whisper y `stable-ts` dentro de `SonoraSyncEngine` para contrastar marcas `.lrc` frente a la voz (`ai_adjust_timed_lyrics`) y corregir desfases de versos, palabras huérfanas y colas sostenidas.
-- **Studio minimalista paso a paso**: barra de 4 secciones (`1 Media & Lyrics` · `2 Sync` · `3 Editor` · `4 Video Studio`), logo neutro metálico (obsidiana y platino), temas Neón cohesivos y Selector Cromático HSV/HSL abierto.
-- **Video Studio TikTok / Reels**: reproducción `<video>` sincronizada en vivo, CD giratorio con estuche acrílico realista, fondo Dark Studio o portada difuminada, **arrastre libre en X/Y con guías de centralización vertical/horizontal y escala en esquina para CD, carátula, letra y cuenta atrás `● ● ●`**, **21 fuentes de creadores (incluida `Brat`)**, **6 animaciones virales**, **6 relaciones de aspecto (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)** y **recortador visual deslizante** con aguja de reproducción sincronizada.
+- **Motor más ligero y veloz con Rust (`crates/karaokesync-native`)**: traslada Dynamic Time Warping de Whisper a la biblioteca nativa `sonorasync_native.dll`, eliminando Numba/LLVM (`llvmlite`), SciPy y duplicados de PyTorch (~74 MB más ligero en el ZIP), junto a descargas paralelas WinHTTP HTTP `Range` (hasta 6 flujos) y extracción ZIP en 4 hilos.
+- **11 animaciones cinéticas y halo `Difuminado TikTok` independiente (`glow_color`)**: incorpora `word_pop`, `blur_focus`, `wave_float`, `karaoke_pill` y `glitch_rgb`, más selector de color de halo independiente del tema visual.
+- **Corrección de vídeo en vivo y cuenta atrás `● ● ●` centrada**: evita que la primera letra quede congelada al inicio antes del canto y centra los puntos de espera directamente sobre la línea de letra.
+- **Cero espacios muertos, temas persistentes, `5 Librería` y Mantenimiento**: guarda tema, idioma y halo entre reinicios, añade tarjetas de proyectos recientes + pestaña **5 Librería** (`library.json`) y menú de **Mantenimiento** (actualizar / reiniciar).
 
 ## Arquitectura híbrida y lenguajes
 
-| Componente | Stack | Papel en SonoraSync 2.0.0 |
+| Componente | Stack | Papel en SonoraSync 2.1.0 |
 |---|---|---|
-| **Cascarón de escritorio (`crates/karaokesync-desktop`)** | **Rust · Tauri v2 · HTML/CSS/JS** | Ventana nativa en Windows, descarga WinHTTP y verificación SHA-256 |
-| **Núcleo y CLI rápidos (`crates/karaokesync-core`, `karaokesync-cli`)** | **Rust** | Aceleración DSP, forma de onda, subtítulos `.ass` y composición de CD acrílico |
+| **Cascarón de escritorio (`crates/karaokesync-desktop`)** | **Rust · Tauri v2 · HTML/CSS/JS** | Ventana nativa en Windows, descarga WinHTTP paralela y extracción ZIP multi-hilo |
+| **Núcleo, FFI y CLI rápidos (`crates/karaokesync-core`, `karaokesync-native`, `karaokesync-cli`)** | **Rust** | Aceleración DSP, DLL DTW nativa, forma de onda, subtítulos `.ass` y CD acrílico |
 | **Instalador Windows (`installer/karaokesync.iss`)** | **Inno Setup 6** | Instalador ligero de 4,9 MB sin privilegios obligatorios de administrador |
-| **Motor IA local y validador (`SonoraSyncEngine`, `tools/`)** | **Python · PyTorch · Demucs · Silero VAD · FFmpeg** | Motor IA local descargable bajo demanda + validador abierto sin dependencias |
+| **Motor IA local y validador (`SonoraSyncEngine`, `tools/`)** | **Python · PyTorch · Demucs · Silero VAD · FFmpeg** | Motor IA local aligerado bajo demanda + validador abierto sin dependencias |
 
 **SonoraSync te dice exactamente cuándo se canta y qué se canta.**
 
@@ -108,8 +108,8 @@ python tools/validate_subtitles.py cancion.lrc cancion.srt cancion.ass
 
 ## Instalación
 
-1. Descarga **`SonoraSync_Setup_2.0.0-win64.exe`** (~4,9 MB) desde Releases y ejecútalo.
-2. En el primer arranque, deja que SonoraSync descargue el Motor IA verificado con SHA-256 (~383 MB) o elige `SonoraSync_Engine_2.0.0-win64.zip` en local.
+1. Descarga **`SonoraSync_Setup_2.1.0-win64.exe`** (~4,9 MB) desde Releases y ejecútalo.
+2. En el primer arranque, deja que SonoraSync descargue el Motor IA aligerado verificado con SHA-256 (~309 MB) o elige `SonoraSync_Engine_2.1.0-win64.zip` en local.
 3. Carga una canción o vídeo y disfruta de SonoraSync Studio.
 
 La primera canción tarda unos minutos (descarga de modelos y Demucs). Repetir la

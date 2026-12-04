@@ -4,10 +4,11 @@ members = [
     "crates/karaokesync-core",
     "crates/karaokesync-cli",
     "crates/karaokesync-desktop",
+    "crates/karaokesync-native",
 ]
 
 [workspace.package]
-version = "2.0.0"
+version = "2.1.0"
 edition = "2021"
 license = "LicenseRef-SonoraSync-Proprietary"
 authors = ["SonoraSync Labs (@svs0z) <svs0z@users.noreply.github.com>"]

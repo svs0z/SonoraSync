@@ -59,9 +59,9 @@ denied”* even though installation went well. If that happens:
 
 ## 2. Installing on Windows
 
-1. Download **`SonoraSync_Setup_2.0.0-win64.exe`** (~4.9 MB) from the *Releases* page.
+1. Download **`SonoraSync_Setup_2.1.0-win64.exe`** (~4.9 MB) from the *Releases* page.
 2. Run the installer, accept the license terms, and install SonoraSync (no administrator privileges required).
-3. On first launch, let **SonoraSync** download the SHA-256 verified local AI Engine (~383 MB) once, or select `SonoraSync_Engine_2.0.0-win64.zip` offline.
+3. On first launch, let **SonoraSync** download the SHA-256 verified slim local AI Engine (~309 MB via 6-stream parallel WinHTTP) once, or select `SonoraSync_Engine_2.1.0-win64.zip` offline.
 
 No Python, ffmpeg or separate tools are required: everything runs inside the native Rust + Tauri shell.
 
@@ -76,11 +76,11 @@ application window (backed by Rust `sonorasync-rs` + local AI engine):
 - choose the audio/video and lyrics, or search **LRCLIB** from the same window;
 - verify and auto-correct LRCLIB / `.lrc` timing drift against isolated vocals using AI;
 - process with Demucs, hybrid Silero VAD, Rust DSP acceleration, and optional 20 ms CTC refinement;
-- navigate cleanly step-by-step (**1 Media & Lyrics · 2 Sync · 3 Editor · 4 Video Studio**);
+- navigate cleanly step-by-step (**1 Media & Lyrics · 2 Sync · 3 Editor · 4 Video Studio · 5 Library**);
 - use the live karaoke stage with word-by-word highlighting, **`● ● ●` countdowns** and **Fullscreen (`F`)**;
 - see the **real audio waveform** and the cyan VAD vocal band under the green lyric blocks in the timeline;
 - choose **Word-by-word SRT (CapCut / Reels / TikTok)**, **Enhanced LRC** and **`.ass` karaoke (`\kf`)**;
-- render **MP4 karaoke videos (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)** with a **TikTok-style spinning CD inside a photorealistic acrylic jewel case**, Dark Studio or blurred cover backdrop, **free X/Y drag & corner resize for CD, lyrics and `● ● ●` countdowns**, **21 creator fonts (including `Brat`)**, **6 viral animations**, a **sliding Clipchamp-style clip trimmer**, **open HSV Color Wheel**, and **neutral metallic branding + customizable Neon themes**;
+- render **MP4 karaoke videos (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)** with a **TikTok-style spinning CD inside a photorealistic acrylic jewel case**, Dark Studio or blurred cover backdrop, **free X/Y drag & corner resize for CD, lyrics and centered `● ● ●` countdowns**, **21 creator fonts (including `Brat`)**, **11 kinetic animations + independent TikTok glow color**, a **sliding Clipchamp-style clip trimmer**, **open HSV Color Wheel**, **persistent Neon themes**, **Completed Library**, and **App Maintenance**;
 - drag audio, video or lyric files directly onto the window;
 - fix timings with **Tap-Sync (`T`)** or **per-line loop**, press **Copy LRC** / **Copy SRT**, and save `.lrc`, `.srt`, `.ass` and `.json`.
 

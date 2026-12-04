@@ -298,12 +298,46 @@ document.addEventListener("DOMContentLoaded", async () => {
       $("main-desc").textContent = res.update_available
         ? tr("updateFound", { latest: res.latest_version, current: res.current_version })
         : tr("upToDate", { v: res.current_version });
+      const btnUp = $("btn-install-update");
+      if (btnUp) btnUp.style.display = res.update_available ? "" : "none";
     } catch (err) {
       hideProgress();
       setBusy(false);
       setError(String(err));
     }
   });
+
+  if ($("btn-install-update")) {
+    $("btn-install-update").addEventListener("click", async () => {
+      setError("");
+      setBusy(true);
+      showProgress(5, tr("checkingUpdates"));
+      try {
+        await tauriInvoke("install_desktop_update", { manifestUrl: null });
+      } catch (err) {
+        hideProgress();
+        setBusy(false);
+        setError(String(err));
+      }
+    });
+  }
+
+  if ($("btn-reset")) {
+    $("btn-reset").addEventListener("click", async () => {
+      if (!window.confirm("¿Restablecer preferencias, caché local y librería?")) return;
+      setError("");
+      setBusy(true);
+      try {
+        await tauriInvoke("reset_app", { mode: "soft" });
+        localStorage.removeItem("karaokesync_theme");
+        await refreshStatus(false);
+      } catch (err) {
+        setError(String(err));
+      } finally {
+        setBusy(false);
+      }
+    });
+  }
 
   $("chk-offline").addEventListener("change", async (e) => {
     setError("");
@@ -314,6 +348,22 @@ document.addEventListener("DOMContentLoaded", async () => {
       setError(String(err));
     }
   });
+
+  try {
+    const saved = await tauriInvoke("get_saved_prefs");
+    if (saved && saved.theme && typeof saved.theme === "object") {
+      localStorage.setItem("karaokesync_theme", JSON.stringify(saved.theme));
+      applyShellTheme();
+    } else if (saved && typeof saved.theme === "string") {
+      localStorage.setItem("karaokesync_theme", JSON.stringify({ preset: saved.theme }));
+      applyShellTheme();
+    }
+    if (saved && saved.lang && ["es", "en", "pt", "fr"].includes(saved.lang)) {
+      lang = saved.lang;
+      localStorage.setItem("karaokesync_lang", lang);
+      applyI18nStatic();
+    }
+  } catch (_) {}
 
   await refreshStatus(true);
 });

@@ -61,6 +61,83 @@ pub struct RefineLrcOut {
     pub refined_count: usize,
 }
 
+/// Dynamic Time Warping (CPU) compatible con Whisper `timing.dtw_cpu` + `backtrace`.
+/// Recibe una matriz de costes `rows x cols` en row-major (`f64`) y devuelve
+/// `(text_indices, time_indices)` ordenados de inicio a fin.
+pub fn dtw_cpu(x: &[f64], rows: usize, cols: usize) -> (Vec<i32>, Vec<i32>) {
+    if rows == 0 || cols == 0 || x.len() < rows.saturating_mul(cols) {
+        return (Vec::new(), Vec::new());
+    }
+
+    let stride = rows + 1;
+    let total = stride * (cols + 1);
+    let mut cost = vec![f32::INFINITY; total];
+    let mut trace = vec![255u8; total];
+    cost[0] = 0.0;
+
+    // Column-major outer loop (`j` first) matching Whisper's `dtw_cpu` recurrence.
+    for j in 1..=cols {
+        let col_off = j * stride;
+        let prev_col_off = (j - 1) * stride;
+        for i in 1..=rows {
+            let c0 = cost[prev_col_off + (i - 1)];
+            let c1 = cost[col_off + (i - 1)];
+            let c2 = cost[prev_col_off + i];
+
+            let (c, t) = if c0 < c1 && c0 < c2 {
+                (c0, 0u8)
+            } else if c1 < c0 && c1 < c2 {
+                (c1, 1u8)
+            } else {
+                (c2, 2u8)
+            };
+
+            let x_val = x[(i - 1) * cols + (j - 1)] as f32;
+            cost[col_off + i] = x_val + c;
+            trace[col_off + i] = t;
+        }
+    }
+
+    let mut path_len = 0usize;
+    let mut i = rows;
+    let mut j = cols;
+    let max_len = rows + cols;
+    let mut text_rev = Vec::with_capacity(max_len);
+    let mut time_rev = Vec::with_capacity(max_len);
+
+    while i > 0 || j > 0 {
+        text_rev.push((i as i32) - 1);
+        time_rev.push((j as i32) - 1);
+        path_len += 1;
+        if path_len > max_len {
+            break;
+        }
+        let t = if i == 0 {
+            2u8
+        } else if j == 0 {
+            1u8
+        } else {
+            trace[j * stride + i]
+        };
+        match t {
+            0 => {
+                i -= 1;
+                j -= 1;
+            }
+            1 => {
+                i -= 1;
+            }
+            _ => {
+                j -= 1;
+            }
+        }
+    }
+
+    text_rev.reverse();
+    time_rev.reverse();
+    (text_rev, time_rev)
+}
+
 /// Decodifica bytes PCM `f32le` en streaming y devuelve el último instante (ms)
 /// cuya energía RMS supera `floor_dbfs`.
 pub fn last_energy_ms_f32le_reader<R: Read>(
@@ -818,5 +895,18 @@ mod tests {
         let res = refine_lrc_with_vocal_pcm(lines, &pcm, sr, 25);
         assert_eq!(res.refined_count, 1);
         assert!(res.lines[0].end_ms >= 4200 && res.lines[0].end_ms <= 4700);
+    }
+
+    #[test]
+    fn dtw_cpu_finds_diagonal_monotonic_path() {
+        // 3x4 matrix with low cost along (0,0)->(1,1)->(1,2)->(2,3)
+        let x = [
+            0.1, 5.0, 5.0, 5.0,
+            5.0, 0.1, 0.1, 5.0,
+            5.0, 5.0, 5.0, 0.1,
+        ];
+        let (text_idx, time_idx) = dtw_cpu(&x, 3, 4);
+        assert_eq!(text_idx, vec![0, 1, 1, 2]);
+        assert_eq!(time_idx, vec![0, 1, 2, 3]);
     }
 }

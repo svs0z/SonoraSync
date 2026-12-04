@@ -26,6 +26,10 @@ pub struct LyricLine {
     pub words: Vec<WordTiming>,
 }
 
+fn default_glow_color() -> String {
+    "#38bdf8".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AssStyleOptions {
@@ -40,6 +44,8 @@ pub struct AssStyleOptions {
     pub text_opacity: f64,
     pub karaoke_sweep: bool,
     pub tiktok_glow: bool,
+    #[serde(default = "default_glow_color")]
+    pub glow_color: String,
     pub lyric_anim: String,
     pub text_y_pct: Option<f64>,
     pub text_x_pct: Option<f64>,
@@ -63,6 +69,7 @@ impl Default for AssStyleOptions {
             text_opacity: 100.0,
             karaoke_sweep: true,
             tiktok_glow: false,
+            glow_color: default_glow_color(),
             lyric_anim: "sweep".to_string(),
             text_y_pct: None,
             text_x_pct: None,
@@ -236,9 +243,13 @@ fn ass_karaoke_payload(
     };
 
     let anim_norm = opts.lyric_anim.trim().to_ascii_lowercase();
-    let k_tag = if anim_norm == "typewriter" { "\\k" } else { "\\kf" };
+    let k_tag = if matches!(anim_norm.as_str(), "typewriter" | "word_pop") {
+        "\\k"
+    } else {
+        "\\kf"
+    };
 
-    if !opts.karaoke_sweep && anim_norm != "typewriter" {
+    if !opts.karaoke_sweep && !matches!(anim_norm.as_str(), "typewriter" | "word_pop") {
         return tx(&line.text);
     }
 
@@ -335,13 +346,28 @@ fn anim_override_prefix(opts: &AssStyleOptions, pos_override: Option<(i32, i32)>
                     tags.push_str("\\fad(280,180)\\blur0.6");
                 }
                 "fade_glow" | "glow" => {
-                    tags.push_str("\\fad(240,200)\\blur1.6");
+                    tags.push_str("\\fad(240,200)\\blur1.6\\fscx98\\fscy98\\t(0,220,\\fscx101\\fscy101)");
                 }
                 "pop_bounce" | "pop" => {
                     tags.push_str("\\fad(90,90)\\fscx86\\fscy86\\t(0,130,\\fscx106\\fscy106)\\t(130,220,\\fscx100\\fscy100)");
                 }
                 "typewriter" => {
                     tags.push_str("\\fad(70,90)");
+                }
+                "word_pop" => {
+                    tags.push_str("\\fad(80,80)\\fscx90\\fscy90\\t(0,110,\\fscx105\\fscy105)\\t(110,190,\\fscx100\\fscy100)");
+                }
+                "blur_focus" => {
+                    tags.push_str("\\fad(200,140)\\blur7.5\\t(0,230,\\blur0.3)");
+                }
+                "wave_float" => {
+                    tags.push_str("\\fad(160,140)\\frz-1.4\\fscx97\\fscy97\\t(0,320,\\frz0.9\\fscx101\\fscy101)\\t(320,640,\\frz0\\fscx100\\fscy100)");
+                }
+                "karaoke_pill" => {
+                    tags.push_str("\\fad(120,100)");
+                }
+                "glitch_rgb" => {
+                    tags.push_str("\\fad(60,60)\\fscx105\\fscy97\\t(0,55,\\fscx96\\fscy103)\\t(55,110,\\fscx102\\fscy99)\\t(110,170,\\fscx100\\fscy100)");
                 }
                 _ => {
                     if opts.tiktok_glow {
@@ -422,22 +448,19 @@ pub fn build_ass(
     let has_free_pos = opts.text_y_pct.filter(|v| v.is_finite()).is_some()
         || opts.text_x_pct.filter(|v| v.is_finite()).is_some();
 
+    let is_pill = anim_norm == "karaoke_pill";
+    let glow_border_col = hex_to_ass_color_with_alpha(&opts.glow_color, (opts.text_opacity.clamp(10.0, 100.0)) * 0.78, "F8BD38");
+    let pill_border_col = scaled_ass_color("180E08", 0.72, opts.text_opacity);
+    let border_style = if is_pill { 3 } else { 1 };
     let (align, margin_v, cd_align, cd_margin_v): (u8, i32, u8, i32) = match pos_norm {
-        "center" => (
-            5,
-            0,
-            8,
-            ((res_y as f64 * 0.5).round() as i32 - font_px as i32 - cd_size as i32 - 10).max(24),
-        ),
+        "center" => (5, 0, 5, 0),
         "top" => {
             let mv = (res_y as f64 * if res_y > res_x { 0.12 } else { 0.08 }).round() as i32;
-            let cmv = (mv + font_px as i32 + 18).min(res_y as i32 - cd_size as i32 - 20);
-            (if has_free_pos { 5 } else { 8 }, mv, 8, cmv)
+            (if has_free_pos { 5 } else { 8 }, mv, 8, mv)
         }
         _ => {
             let mv = (res_y as f64 * if res_y > res_x { 0.18 } else { 0.11 }).round() as i32;
-            let cmv = (mv + font_px as i32 + 18).min(res_y as i32 - cd_size as i32 - 20);
-            (if has_free_pos { 5 } else { 2 }, mv, 2, cmv)
+            (if has_free_pos { 5 } else { 2 }, mv, 2, mv)
         }
     };
 
@@ -484,11 +507,14 @@ pub fn build_ass(
 
     let (outline_px, shadow_px) = if is_brat {
         ("1.2", "0")
+    } else if is_pill {
+        ("10", "0")
     } else if opts.tiktok_glow || anim_norm == "fade_glow" || anim_norm == "glow" {
         ("2.2", "2.8")
     } else {
         ("3", "2")
     };
+    let karaoke_outline_col = if is_pill { &pill_border_col } else { &outline_col };
     let mut anim_prefix = anim_override_prefix(opts, pos_override, res_y);
     if is_brat && !anim_prefix.contains("\\blur") {
         if anim_prefix.is_empty() {
@@ -521,8 +547,14 @@ pub fn build_ass(
     );
     let _ = writeln!(
         out,
-        "Style: Karaoke,{ass_font_name},{font_px},{primary_col},{secondary_col},{outline_col},{back_col},{bold_flag},{italic_flag},0,0,{scale_x},100,{char_spacing},0,1,{outline_px},{shadow_px},{align},48,48,{margin_v},1"
+        "Style: Karaoke,{ass_font_name},{font_px},{primary_col},{secondary_col},{karaoke_outline_col},{back_col},{bold_flag},{italic_flag},0,0,{scale_x},100,{char_spacing},0,{border_style},{outline_px},{shadow_px},{align},48,48,{margin_v},1"
     );
+    if opts.tiktok_glow {
+        let _ = writeln!(
+            out,
+            "Style: KaraokeGlow,{ass_font_name},{font_px},&HFF000000,&HFF000000,{glow_border_col},&HFF000000,{bold_flag},{italic_flag},0,0,{scale_x},100,{char_spacing},0,1,9.0,0,{align},48,48,{margin_v},1"
+        );
+    }
     let _ = writeln!(
         out,
         "Style: Countdown,Segoe UI,{cd_size},{cd_col},{cd_col},{outline_col},{back_col},-1,0,0,0,100,100,2,0,1,2,1,{cd_align},48,48,{cd_margin_v},1"
@@ -558,7 +590,7 @@ pub fn build_ass(
                 let dots = ["● ● ●", "● ● ○", "● ○ ○"];
                 for (step, sym) in dots.iter().enumerate() {
                     let t0 = floor.max(start_ms - ((3 - step as i64) * 1000));
-                    let t1 = (t0 + 100).max(start_ms - ((2 - step as i64) * 1000));
+                    let t1 = start_ms.min((t0 + 100).max(start_ms - ((2 - step as i64) * 1000)));
                     if t1 > t0 && t0 < start_ms {
                         let _ = writeln!(
                             out,
@@ -569,6 +601,29 @@ pub fn build_ass(
                     }
                 }
             }
+        }
+
+        if opts.tiktok_glow {
+            let plain_txt = if opts.uppercase {
+                ass_escape(&sanitize_inline(&line.text).to_uppercase())
+            } else if is_brat {
+                ass_escape(&sanitize_inline(&line.text).to_lowercase())
+            } else {
+                ass_escape(&sanitize_inline(&line.text))
+            };
+            let mut glow_prefix = anim_prefix.clone();
+            if glow_prefix.ends_with('}') {
+                glow_prefix.pop();
+                glow_prefix.push_str("\\1a&HFF&\\4a&HFF&\\blur8.5}");
+            } else {
+                glow_prefix = "{\\1a&HFF&\\4a&HFF&\\blur8.5}".to_string();
+            }
+            let _ = writeln!(
+                out,
+                "Dialogue: 0,{},{},KaraokeGlow,,0,0,0,,{glow_prefix}{plain_txt}",
+                format_ass_timestamp(start_ms),
+                format_ass_timestamp(end_ms),
+            );
         }
 
         let payload = ass_karaoke_payload(line, start_ms, end_ms, opts, is_brat);
@@ -730,5 +785,61 @@ mod tests {
         assert!(ass.contains(",0,0,0,0,88,100,-1,"));
         assert!(ass.contains("{\\an5\\pos(1058,324)}● ● ●"));
         assert!(ass.contains("number") && ass.contains("party"));
+    }
+
+    #[test]
+    fn build_ass_emits_glow_color_pro_anims_and_aligned_countdown() {
+        let lines = vec![LyricLine {
+            index: 0,
+            text: "Hello Neon World".to_string(),
+            start_ms: 5000,
+            end_ms: 8200,
+            words: vec![
+                WordTiming { word: "Hello".to_string(), start_ms: 5000, end_ms: 6000, score: None },
+                WordTiming { word: "Neon".to_string(), start_ms: 6000, end_ms: 7000, score: None },
+                WordTiming { word: "World".to_string(), start_ms: 7000, end_ms: 8200, score: None },
+            ],
+        }];
+
+        let glow_ass = build_ass(
+            &lines,
+            &AssStyleOptions {
+                tiktok_glow: true,
+                glow_color: "#ff2e97".to_string(),
+                lyric_anim: "word_pop".to_string(),
+                position: "bottom".to_string(),
+                ..Default::default()
+            },
+            &HashMap::new(),
+        );
+        // Independent glow color style & event + aligned bottom countdown (MarginV 79 == Karaoke MarginV)
+        assert!(glow_ass.contains("Style: KaraokeGlow,"));
+        assert!(glow_ass.contains("972EFF"));
+        assert!(glow_ass.contains("Dialogue: 0,0:00:05.00,0:00:08.20,KaraokeGlow,,0,0,0,,"));
+        assert!(glow_ass.contains("Dialogue: 0,0:00:05.00,0:00:08.20,Karaoke,,0,0,0,,"));
+        assert!(glow_ass.contains("Style: Countdown,Segoe UI,42,"));
+        assert!(glow_ass.contains(",2,48,48,79,1\n"));
+        assert!(glow_ass.contains("Dialogue: 1,0:00:04.00,0:00:05.00,Countdown,,0,0,0,,● ○ ○"));
+
+        let pill_ass = build_ass(
+            &lines,
+            &AssStyleOptions {
+                lyric_anim: "karaoke_pill".to_string(),
+                ..Default::default()
+            },
+            &HashMap::new(),
+        );
+        assert!(pill_ass.contains(",0,3,10,0,"));
+        for anim in ["blur_focus", "wave_float", "glitch_rgb"] {
+            let a = build_ass(
+                &lines,
+                &AssStyleOptions {
+                    lyric_anim: anim.to_string(),
+                    ..Default::default()
+                },
+                &HashMap::new(),
+            );
+            assert!(a.contains("Dialogue: 0,"), "failed anim {anim}");
+        }
     }
 }

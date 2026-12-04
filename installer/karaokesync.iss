@@ -1,10 +1,10 @@
-; SonoraSync v2.0.0 — Instalador Windows (Inno Setup 6)
+; SonoraSync v2.1.0 — Instalador Windows (Inno Setup 6)
 ; Instalación sin privilegios de administrador por defecto: {localappdata}\Programs\SonoraSync
 ; Incluye selector dialogado de permisos, pantalla de Términos/Licencia, registro en Menú Inicio
 ; ("Agregadas recientemente") y conservación opcional del Motor IA local en desinstalaciones.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "2.0.0"
+  #define MyAppVersion "2.1.0"
 #endif
 
 #ifndef MyAppBinary

@@ -4,7 +4,7 @@
 //! - Arranque sin ventana negra (`CREATE_NO_WINDOW`) en puerto libre de `127.0.0.1`
 //!   y protección con Windows Job Object (`ChildJobGuard`) para cero procesos huérfanos.
 
-use crate::winhttp::{download_https_to_file, fetch_https_text};
+use crate::winhttp::{download_https_fast, fetch_https_text};
 use karaokesync_core::integrity::{lookup_sha256sum, sha256_file_streaming, verify_file_sha256};
 use karaokesync_core::manifest::{
     ensure_online, parse_manifest_json, validate_https_download_url, LatestManifest,
@@ -291,18 +291,42 @@ impl EngineManager {
         let part_zip = dl_dir.join(format!("{}.part", asset.name));
         let final_zip = dl_dir.join(&asset.name);
 
-        let dl_res = download_https_to_file(&asset.url, &part_zip, cfg.offline_mode, |dl, tot| {
+        let dl_started = Instant::now();
+        let last_ui = Mutex::new(Instant::now() - Duration::from_secs(1));
+        let dl_res = download_https_fast(&asset.url, &part_zip, cfg.offline_mode, |dl, tot| {
+            let mut should_emit = tot.is_some_and(|t| dl >= t);
+            if !should_emit {
+                if let Ok(mut prev) = last_ui.try_lock() {
+                    if prev.elapsed() >= Duration::from_millis(120) {
+                        *prev = Instant::now();
+                        should_emit = true;
+                    }
+                }
+            }
+            if !should_emit {
+                return;
+            }
             let pct = match tot {
                 Some(t) if t > 0 => ((dl as f64 / t as f64) * 75.0).min(75.0),
                 _ => 25.0,
             };
+            let elapsed_s = dl_started.elapsed().as_secs_f64().max(0.25);
             let mb = dl as f64 / (1024.0 * 1024.0);
+            let speed_mbs = mb / elapsed_s;
             let msg = match tot {
-                Some(t) if t > 0 => format!(
-                    "Descargando motor IA: {mb:.1} / {:.1} MB",
-                    t as f64 / (1024.0 * 1024.0)
-                ),
-                _ => format!("Descargando motor IA: {mb:.1} MB"),
+                Some(t) if t > 0 => {
+                    let tot_mb = t as f64 / (1024.0 * 1024.0);
+                    let rem_mb = ((t.saturating_sub(dl)) as f64) / (1024.0 * 1024.0);
+                    if speed_mbs > 0.05 && t > dl {
+                        let eta_s = (rem_mb / speed_mbs).round() as u64;
+                        format!(
+                            "Descargando motor IA: {mb:.1} / {tot_mb:.1} MB · {speed_mbs:.1} MB/s · ~{eta_s}s"
+                        )
+                    } else {
+                        format!("Descargando motor IA: {mb:.1} / {tot_mb:.1} MB · {speed_mbs:.1} MB/s")
+                    }
+                }
+                _ => format!("Descargando motor IA: {mb:.1} MB · {speed_mbs:.1} MB/s"),
             };
             emit_progress(app, "download", &msg, dl, tot, pct);
         });
@@ -343,6 +367,142 @@ impl EngineManager {
         emit_progress(app, "done", "Motor IA instalado y verificado.", 100, Some(100), 100.0);
         Ok(self.status())
     }
+
+    pub fn load_saved_prefs() -> serde_json::Value {
+        let dir = studio_data_dir();
+        let path = dir.join("studio_prefs.json");
+        if let Ok(raw) = fs::read_to_string(&path) {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                return val;
+            }
+        }
+        serde_json::json!({ "theme": "violet", "lang": "es" })
+    }
+
+    pub fn reset_app(&self, mode: &str) -> Result<serde_json::Value, String> {
+        let clean_mode = if mode.eq_ignore_ascii_case("full") {
+            "full"
+        } else {
+            "soft"
+        };
+        let paths = AppPaths::detect();
+        if clean_mode == "full" {
+            self.stop_engine();
+        }
+
+        let data_dir = studio_data_dir();
+        for name in ["studio_prefs.json", "library.json"] {
+            let p = data_dir.join(name);
+            if p.is_file() {
+                let _ = fs::remove_file(&p);
+            }
+        }
+
+        if let Some(local_app) = std::env::var_os("LOCALAPPDATA") {
+            let cache_dir = PathBuf::from(local_app).join("SonoraSync").join("cache");
+            if cache_dir.is_dir() {
+                let _ = fs::remove_dir_all(&cache_dir);
+            }
+        }
+
+        if clean_mode == "full" && paths.engine_dir().exists() {
+            fs::remove_dir_all(paths.engine_dir())
+                .map_err(|e| format!("No se pudo eliminar el motor IA: {e}"))?;
+        }
+
+        Ok(serde_json::json!({ "ok": true, "mode": clean_mode }))
+    }
+
+    pub fn download_and_run_desktop_update(
+        &self,
+        app: &AppHandle,
+        manifest_url_override: Option<&str>,
+    ) -> Result<(), String> {
+        let paths = AppPaths::detect();
+        let cfg = paths.load_config();
+        ensure_online(cfg.offline_mode).map_err(|e| e.to_string())?;
+
+        emit_progress(app, "manifest", "Consultando versión de escritorio...", 0, None, 4.0);
+        let manifest = fetch_verified_manifest(manifest_url_override)?;
+        let asset = &manifest.desktop_setup;
+        validate_https_download_url(&asset.url).map_err(|e| e.to_string())?;
+
+        let expected_sha = asset.sha256.trim().to_ascii_lowercase();
+
+        let temp_dir = std::env::temp_dir();
+        let setup_part = temp_dir.join(format!("{}.part", asset.name));
+        let setup_final = temp_dir.join(&asset.name);
+        let _ = fs::remove_file(&setup_part);
+
+        let dl_started = Instant::now();
+        let last_ui = Mutex::new(Instant::now() - Duration::from_secs(1));
+        download_https_fast(&asset.url, &setup_part, cfg.offline_mode, |dl, tot| {
+            let mut should_emit = tot.is_some_and(|t| dl >= t);
+            if !should_emit {
+                if let Ok(mut prev) = last_ui.try_lock() {
+                    if prev.elapsed() >= Duration::from_millis(120) {
+                        *prev = Instant::now();
+                        should_emit = true;
+                    }
+                }
+            }
+            if !should_emit {
+                return;
+            }
+            let pct = match tot {
+                Some(t) if t > 0 => ((dl as f64 / t as f64) * 85.0).min(85.0),
+                _ => 30.0,
+            };
+            let mb = dl as f64 / (1024.0 * 1024.0);
+            let speed = mb / dl_started.elapsed().as_secs_f64().max(0.25);
+            let msg = match tot {
+                Some(t) if t > 0 => format!(
+                    "Descargando actualizador: {mb:.1} / {:.1} MB · {speed:.1} MB/s",
+                    t as f64 / (1024.0 * 1024.0)
+                ),
+                _ => format!("Descargando actualizador: {mb:.1} MB"),
+            };
+            emit_progress(app, "download", &msg, dl, tot, pct);
+        })
+        .map_err(|e| {
+            let _ = fs::remove_file(&setup_part);
+            format!("Error descargando actualizador: {e}")
+        })?;
+
+        emit_progress(app, "verify", "Verificando SHA-256 del instalador...", 88, Some(100), 88.0);
+        if let Err(e) = verify_file_sha256(&setup_part, &expected_sha) {
+            let _ = fs::remove_file(&setup_part);
+            return Err(format!("El instalador falló la verificación SHA-256: {e}"));
+        }
+        let _ = fs::remove_file(&setup_final);
+        fs::rename(&setup_part, &setup_final)
+            .map_err(|e| format!("No se pudo preparar el instalador: {e}"))?;
+
+        emit_progress(app, "done", "Lanzando actualizador silencioso...", 100, Some(100), 100.0);
+        self.stop_engine();
+        Command::new(&setup_final)
+            .args(["/SP-", "/SILENT", "/NORESTART"])
+            .spawn()
+            .map_err(|e| format!("No se pudo lanzar el actualizador: {e}"))?;
+        app.exit(0);
+        Ok(())
+    }
+}
+
+fn studio_data_dir() -> PathBuf {
+    if let Some(custom) = std::env::var_os("SONORASYNC_DATA_DIR") {
+        let p = PathBuf::from(custom);
+        if !p.as_os_str().is_empty() {
+            return p;
+        }
+    }
+    if let Some(roaming) = std::env::var_os("APPDATA") {
+        return PathBuf::from(roaming).join("SonoraSync");
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        return PathBuf::from(local).join("SonoraSync");
+    }
+    std::env::temp_dir().join("SonoraSync")
 }
 
 fn fetch_verified_manifest(override_url: Option<&str>) -> Result<LatestManifest, String> {
@@ -384,18 +544,16 @@ fn extract_engine_zip_atomically(
 
     let file = File::open(zip_path).map_err(|e| format!("Error abriendo zip: {e}"))?;
     let mut archive = ZipArchive::new(file).map_err(|e| format!("ZIP inválido: {e}"))?;
-    let total_entries = archive.len().max(1);
 
     // Soporta tanto zip cuya raíz sea directamente KaraokeSyncEngine.exe como zip
     // con carpeta contenedora única (p.ej. `KaraokeSyncEngine/KaraokeSyncEngine.exe`).
     let common_prefix = detect_common_root_prefix(&mut archive);
 
-    let mut buffer = vec![0u8; 128 * 1024];
+    let mut files_to_extract: Vec<(usize, PathBuf)> = Vec::with_capacity(archive.len());
     for idx in 0..archive.len() {
-        let mut entry = archive
+        let entry = archive
             .by_index(idx)
             .map_err(|e| format!("Error leyendo entrada zip #{idx}: {e}"))?;
-
         let Some(enclosed) = entry.enclosed_name() else {
             continue;
         };
@@ -409,7 +567,6 @@ fn extract_engine_zip_atomically(
         if rel_path.as_os_str().is_empty() {
             continue;
         }
-
         let target = staging_dir.join(&rel_path);
         if entry.is_dir() {
             fs::create_dir_all(&target).map_err(|e| format!("Error creando carpeta: {e}"))?;
@@ -417,32 +574,74 @@ fn extract_engine_zip_atomically(
             if let Some(p) = target.parent() {
                 fs::create_dir_all(p).map_err(|e| format!("Error creando carpeta: {e}"))?;
             }
-            let mut out = File::create(&target)
-                .map_err(|e| format!("Error extrayendo {}: {e}", target.display()))?;
-            loop {
-                let n = entry
-                    .read(&mut buffer)
-                    .map_err(|e| format!("Error descomprimiendo: {e}"))?;
-                if n == 0 {
-                    break;
-                }
-                out.write_all(&buffer[..n])
-                    .map_err(|e| format!("Error escribiendo archivo: {e}"))?;
-            }
-        }
-
-        if idx % 25 == 0 || idx + 1 == total_entries {
-            let pct = 80.0 + ((idx as f64 / total_entries as f64) * 18.0);
-            emit_progress(
-                app,
-                "extract",
-                &format!("Instalando motor IA ({}/{total_entries})...", idx + 1),
-                (idx + 1) as u64,
-                Some(total_entries as u64),
-                pct,
-            );
+            files_to_extract.push((idx, rel_path));
         }
     }
+    drop(archive);
+
+    let total_files = files_to_extract.len().max(1);
+    let cursor = std::sync::atomic::AtomicUsize::new(0);
+    let completed = std::sync::atomic::AtomicUsize::new(0);
+    let n_workers = files_to_extract.len().clamp(1, 4);
+    let files_ref = &files_to_extract;
+    let staging_ref = &staging_dir;
+
+    let extract_res: Result<(), String> = std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(n_workers);
+        for _ in 0..n_workers {
+            handles.push(scope.spawn(|| -> Result<(), String> {
+                let zf = File::open(zip_path).map_err(|e| format!("Error abriendo zip: {e}"))?;
+                let mut local_arch =
+                    ZipArchive::new(zf).map_err(|e| format!("ZIP inválido en worker: {e}"))?;
+                let mut buffer = vec![0u8; 256 * 1024];
+                loop {
+                    let pos = cursor.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if pos >= files_ref.len() {
+                        break;
+                    }
+                    let (idx, rel_path) = &files_ref[pos];
+                    let target = staging_ref.join(rel_path);
+                    let mut entry = local_arch
+                        .by_index(*idx)
+                        .map_err(|e| format!("Error leyendo entrada zip #{idx}: {e}"))?;
+                    let mut out = File::create(&target)
+                        .map_err(|e| format!("Error extrayendo {}: {e}", target.display()))?;
+                    loop {
+                        let n = entry
+                            .read(&mut buffer)
+                            .map_err(|e| format!("Error descomprimiendo: {e}"))?;
+                        if n == 0 {
+                            break;
+                        }
+                        out.write_all(&buffer[..n])
+                            .map_err(|e| format!("Error escribiendo archivo: {e}"))?;
+                    }
+                    let done_now = completed.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    if done_now.is_multiple_of(40) || done_now == total_files {
+                        let pct = 80.0 + ((done_now as f64 / total_files as f64) * 18.0);
+                        emit_progress(
+                            app,
+                            "extract",
+                            &format!("Instalando motor IA ({done_now}/{total_files})..."),
+                            done_now as u64,
+                            Some(total_files as u64),
+                            pct,
+                        );
+                    }
+                }
+                Ok(())
+            }));
+        }
+        for h in handles {
+            match h.join() {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => return Err(e),
+                Err(_) => return Err("Hilo de extracción abortado inesperadamente".to_string()),
+            }
+        }
+        Ok(())
+    });
+    extract_res?;
 
     if !staging_dir.join(ENGINE_EXE_NAME).is_file() {
         let _ = fs::remove_dir_all(&staging_dir);
@@ -509,6 +708,11 @@ fn emit_progress(
 }
 
 fn pick_free_local_port() -> io::Result<u16> {
+    for port in 18765u16..=18775u16 {
+        if let Ok(listener) = TcpListener::bind(("127.0.0.1", port)) {
+            return Ok(listener.local_addr()?.port());
+        }
+    }
     let listener = TcpListener::bind("127.0.0.1:0")?;
     Ok(listener.local_addr()?.port())
 }

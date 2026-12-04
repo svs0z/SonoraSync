@@ -110,9 +110,62 @@ pub fn parse_manifest_json(json_str: &str) -> Result<LatestManifest, ManifestErr
     Ok(manifest)
 }
 
+/// Divide un recurso grande (`>= 8 MiB`) en rangos contiguos `[start, end]` para descarga paralela.
+pub fn compute_byte_ranges(total_len: u64, max_workers: usize) -> Vec<(u64, u64)> {
+    const MIN_PARALLEL_BYTES: u64 = 8 * 1024 * 1024;
+    if total_len == 0 {
+        return Vec::new();
+    }
+    let workers = max_workers.clamp(1, 6);
+    if total_len < MIN_PARALLEL_BYTES || workers <= 1 {
+        return vec![(0, total_len - 1)];
+    }
+    let chunk = total_len.div_ceil(workers as u64);
+    let mut ranges = Vec::with_capacity(workers);
+    let mut start = 0u64;
+    while start < total_len {
+        let end = (start + chunk - 1).min(total_len - 1);
+        ranges.push((start, end));
+        start = end.saturating_add(1);
+    }
+    ranges
+}
+
+/// Extrae la longitud total desde la cabecera HTTP `Content-Range` (p. ej. `bytes 0-0/1048576`).
+pub fn parse_content_range_total(header_val: &str) -> Option<u64> {
+    let slash = header_val.rfind('/')?;
+    let total_str = header_val[slash + 1..].trim();
+    if total_str == "*" {
+        return None;
+    }
+    total_str.parse::<u64>().ok().filter(|&v| v > 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compute_byte_ranges_splits_large_files_contiguously() {
+        assert!(compute_byte_ranges(0, 6).is_empty());
+        assert_eq!(compute_byte_ranges(1024, 6), vec![(0, 1023)]);
+
+        let total = 64 * 1024 * 1024 + 123;
+        let ranges = compute_byte_ranges(total, 6);
+        assert_eq!(ranges.len(), 6);
+        assert_eq!(ranges.first().unwrap().0, 0);
+        assert_eq!(ranges.last().unwrap().1, total - 1);
+        for pair in ranges.windows(2) {
+            assert_eq!(pair[0].1 + 1, pair[1].0);
+        }
+    }
+
+    #[test]
+    fn parse_content_range_extracts_total_size() {
+        assert_eq!(parse_content_range_total("bytes 0-0/987654321"), Some(987_654_321));
+        assert_eq!(parse_content_range_total("bytes 0-0/*"), None);
+        assert_eq!(parse_content_range_total("invalid"), None);
+    }
 
     #[test]
     fn allows_official_github_https_urls() {

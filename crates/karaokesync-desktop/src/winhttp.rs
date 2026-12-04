@@ -291,7 +291,7 @@ where
             Vec::new()
         };
         let mut downloaded: u64 = 0;
-        let mut chunk = vec![0u8; 64 * 1024];
+        let mut chunk = vec![0u8; 512 * 1024];
 
         loop {
             let mut available: u32 = 0;
@@ -330,6 +330,416 @@ where
     }
 
     Err(HttpError::TooManyRedirects(MAX_REDIRECTS))
+}
+
+use karaokesync_core::manifest::{compute_byte_ranges, parse_content_range_total};
+
+/// Descarga rápida por HTTPS hacia `dest`: usa hasta 6 conexiones HTTP `Range` en paralelo
+/// con búferes de 512 KiB cuando el servidor soporta rangos y el archivo supera 8 MiB;
+/// si no, cae al streaming secuencial de 512 KiB.
+pub fn download_https_fast<F>(
+    url: &str,
+    dest: &Path,
+    offline_mode: bool,
+    mut on_progress: F,
+) -> Result<u64, HttpError>
+where
+    F: FnMut(u64, Option<u64>) + Send,
+{
+    #[cfg(windows)]
+    {
+        if let Some(total) = try_download_https_parallel(url, dest, offline_mode, &mut on_progress)? {
+            return Ok(total);
+        }
+    }
+    download_https_to_file(url, dest, offline_mode, |done, total| {
+        on_progress(done, total);
+    })
+}
+
+#[cfg(windows)]
+fn try_download_https_parallel<F>(
+    initial_url: &str,
+    dest: &Path,
+    offline_mode: bool,
+    on_progress: &mut F,
+) -> Result<Option<u64>, HttpError>
+where
+    F: FnMut(u64, Option<u64>) + Send,
+{
+    use std::ffi::c_void;
+    use std::mem::size_of;
+    use std::os::windows::fs::FileExt;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::sync::{Arc, Mutex};
+    use windows_sys::Win32::Networking::WinHttp::{
+        WinHttpAddRequestHeaders, WinHttpCloseHandle, WinHttpConnect, WinHttpOpen,
+        WinHttpOpenRequest, WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData,
+        WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption,
+        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ADDREQ_FLAG_ADD, WINHTTP_DISABLE_REDIRECTS,
+        WINHTTP_FLAG_SECURE, WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_QUERY_CUSTOM,
+        WINHTTP_QUERY_LOCATION, WINHTTP_QUERY_STATUS_CODE,
+    };
+
+    const MAX_REDIRECTS: usize = 8;
+
+    struct Guard(*mut c_void);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    WinHttpCloseHandle(self.0);
+                }
+            }
+        }
+    }
+
+    fn wide_z(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn err_of(op: &'static str) -> HttpError {
+        HttpError::WinHttp {
+            op,
+            message: format!("{}", std::io::Error::last_os_error()),
+        }
+    }
+
+    fn write_all_at(file: &File, mut offset: u64, mut buf: &[u8]) -> Result<(), HttpError> {
+        while !buf.is_empty() {
+            let n = file.seek_write(buf, offset).map_err(|source| HttpError::Io {
+                path: "parallel_write".to_string(),
+                source,
+            })?;
+            if n == 0 {
+                return Err(HttpError::WinHttp {
+                    op: "seek_write",
+                    message: "Escritura nula al escribir segmento paralelo".to_string(),
+                });
+            }
+            offset += n as u64;
+            buf = &buf[n..];
+        }
+        Ok(())
+    }
+
+    karaokesync_core::manifest::ensure_online(offline_mode)?;
+    validate_https_download_url(initial_url)?;
+
+    let ua = wide_z("SonoraSync-Updater/2.1 (+https://github.com/svs0z/SonoraSync)");
+    let session = Guard(unsafe {
+        WinHttpOpen(
+            ua.as_ptr(),
+            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+        )
+    });
+    if session.0.is_null() {
+        return Err(err_of("WinHttpOpen"));
+    }
+
+    let get_w = wide_z("GET");
+    let disable_redir: u32 = WINHTTP_DISABLE_REDIRECTS;
+    let mut current_url = initial_url.to_string();
+    let mut final_url: Option<String> = None;
+    let mut total_size_opt: Option<u64> = None;
+
+    for _ in 0..MAX_REDIRECTS {
+        let parsed = validate_https_download_url(&current_url)?;
+        let host_w = wide_z(&parsed.host);
+        let path_w = wide_z(&parsed.path_and_query);
+        let conn = Guard(unsafe { WinHttpConnect(session.0, host_w.as_ptr(), parsed.port, 0) });
+        if conn.0.is_null() {
+            return Err(err_of("WinHttpConnect"));
+        }
+        let req = Guard(unsafe {
+            WinHttpOpenRequest(
+                conn.0,
+                get_w.as_ptr(),
+                path_w.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                WINHTTP_FLAG_SECURE,
+            )
+        });
+        if req.0.is_null() {
+            return Err(err_of("WinHttpOpenRequest"));
+        }
+        unsafe {
+            WinHttpSetOption(
+                req.0,
+                WINHTTP_OPTION_DISABLE_FEATURE,
+                (&raw const disable_redir).cast(),
+                size_of::<u32>() as u32,
+            );
+        }
+        let probe_hdr = wide_z("Range: bytes=0-0\r\n");
+        unsafe {
+            WinHttpAddRequestHeaders(
+                req.0,
+                probe_hdr.as_ptr(),
+                u32::MAX,
+                WINHTTP_ADDREQ_FLAG_ADD,
+            );
+        }
+        if unsafe { WinHttpSendRequest(req.0, std::ptr::null(), 0, std::ptr::null(), 0, 0, 0) } == 0
+        {
+            return Err(err_of("WinHttpSendRequest"));
+        }
+        if unsafe { WinHttpReceiveResponse(req.0, std::ptr::null_mut()) } == 0 {
+            return Err(err_of("WinHttpReceiveResponse"));
+        }
+
+        let mut status: u32 = 0;
+        let mut status_size = size_of::<u32>() as u32;
+        if unsafe {
+            WinHttpQueryHeaders(
+                req.0,
+                WINHTTP_QUERY_STATUS_CODE | 0x2000_0000,
+                std::ptr::null(),
+                (&raw mut status).cast(),
+                &raw mut status_size,
+                std::ptr::null_mut(),
+            )
+        } == 0
+        {
+            return Err(err_of("WinHttpQueryHeaders(STATUS_CODE)"));
+        }
+
+        if matches!(status, 301 | 302 | 303 | 307 | 308) {
+            let mut loc_buf = [0u16; 2048];
+            let mut loc_bytes = (loc_buf.len() * 2) as u32;
+            if unsafe {
+                WinHttpQueryHeaders(
+                    req.0,
+                    WINHTTP_QUERY_LOCATION,
+                    std::ptr::null(),
+                    loc_buf.as_mut_ptr().cast(),
+                    &raw mut loc_bytes,
+                    std::ptr::null_mut(),
+                )
+            } == 0
+            {
+                return Ok(None);
+            }
+            let next = String::from_utf16_lossy(&loc_buf[..(loc_bytes as usize / 2)])
+                .trim_end_matches('\0')
+                .trim()
+                .to_string();
+            validate_https_download_url(&next)?;
+            current_url = next;
+            continue;
+        }
+
+        if status != 206 {
+            // Servidor no devolvió 206 Partial Content: caer al streaming secuencial de 512 KiB.
+            return Ok(None);
+        }
+
+        let cr_name = wide_z("Content-Range");
+        let mut cr_buf = [0u16; 128];
+        let mut cr_bytes = (cr_buf.len() * 2) as u32;
+        let parsed_total = unsafe {
+            if WinHttpQueryHeaders(
+                req.0,
+                WINHTTP_QUERY_CUSTOM,
+                cr_name.as_ptr(),
+                cr_buf.as_mut_ptr().cast(),
+                &raw mut cr_bytes,
+                std::ptr::null_mut(),
+            ) != 0
+            {
+                let s = String::from_utf16_lossy(&cr_buf[..(cr_bytes as usize / 2)])
+                    .trim_end_matches('\0')
+                    .trim()
+                    .to_string();
+                parse_content_range_total(&s)
+            } else {
+                None
+            }
+        };
+
+        final_url = Some(current_url);
+        total_size_opt = parsed_total;
+        break;
+    }
+
+    let (Some(final_url), Some(total_len)) = (final_url, total_size_opt) else {
+        return Ok(None);
+    };
+    let ranges = compute_byte_ranges(total_len, 6);
+    if ranges.len() <= 1 {
+        return Ok(None);
+    }
+
+    let base_file = File::create(dest).map_err(|source| HttpError::Io {
+        path: dest.display().to_string(),
+        source,
+    })?;
+    base_file.set_len(total_len).map_err(|source| HttpError::Io {
+        path: dest.display().to_string(),
+        source,
+    })?;
+
+    let final_parsed = validate_https_download_url(&final_url)?;
+    let (final_host, final_port, final_path) = (
+        final_parsed.host,
+        final_parsed.port,
+        final_parsed.path_and_query,
+    );
+    let downloaded = Arc::new(AtomicU64::new(0));
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let progress_cb = Arc::new(Mutex::new(on_progress));
+    let session_ptr = session.0 as usize;
+
+    let result: Result<(), HttpError> = std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(ranges.len());
+        for (start, end) in ranges {
+            let f_clone = base_file.try_clone().map_err(|source| HttpError::Io {
+                path: dest.display().to_string(),
+                source,
+            })?;
+            let host_c = final_host.clone();
+            let path_c = final_path.clone();
+            let url_c = final_url.clone();
+            let dl_c = Arc::clone(&downloaded);
+            let cancel_c = Arc::clone(&cancelled);
+            let cb_c = Arc::clone(&progress_cb);
+
+            handles.push(scope.spawn(move || -> Result<(), HttpError> {
+                let sess_raw = session_ptr as *mut c_void;
+                let get_worker_w = wide_z("GET");
+                let host_w = wide_z(&host_c);
+                let path_w = wide_z(&path_c);
+                let conn = Guard(unsafe { WinHttpConnect(sess_raw, host_w.as_ptr(), final_port, 0) });
+                if conn.0.is_null() {
+                    cancel_c.store(true, Ordering::Relaxed);
+                    return Err(err_of("WinHttpConnect(worker)"));
+                }
+                let req = Guard(unsafe {
+                    WinHttpOpenRequest(
+                        conn.0,
+                        get_worker_w.as_ptr(),
+                        path_w.as_ptr(),
+                        std::ptr::null(),
+                        std::ptr::null(),
+                        std::ptr::null(),
+                        WINHTTP_FLAG_SECURE,
+                    )
+                });
+                if req.0.is_null() {
+                    cancel_c.store(true, Ordering::Relaxed);
+                    return Err(err_of("WinHttpOpenRequest(worker)"));
+                }
+                let hdr = wide_z(&format!("Range: bytes={start}-{end}\r\n"));
+                unsafe {
+                    WinHttpAddRequestHeaders(req.0, hdr.as_ptr(), u32::MAX, WINHTTP_ADDREQ_FLAG_ADD);
+                }
+                if unsafe { WinHttpSendRequest(req.0, std::ptr::null(), 0, std::ptr::null(), 0, 0, 0) }
+                    == 0
+                {
+                    cancel_c.store(true, Ordering::Relaxed);
+                    return Err(err_of("WinHttpSendRequest(worker)"));
+                }
+                if unsafe { WinHttpReceiveResponse(req.0, std::ptr::null_mut()) } == 0 {
+                    cancel_c.store(true, Ordering::Relaxed);
+                    return Err(err_of("WinHttpReceiveResponse(worker)"));
+                }
+                let mut status: u32 = 0;
+                let mut status_size = size_of::<u32>() as u32;
+                if unsafe {
+                    WinHttpQueryHeaders(
+                        req.0,
+                        WINHTTP_QUERY_STATUS_CODE | 0x2000_0000,
+                        std::ptr::null(),
+                        (&raw mut status).cast(),
+                        &raw mut status_size,
+                        std::ptr::null_mut(),
+                    )
+                } == 0
+                    || status != 206
+                {
+                    cancel_c.store(true, Ordering::Relaxed);
+                    return Err(HttpError::HttpStatus {
+                        status,
+                        url: url_c,
+                    });
+                }
+
+                let mut offset = start;
+                let expected_end = end + 1;
+                let mut buf = vec![0u8; 512 * 1024];
+                while !cancel_c.load(Ordering::Relaxed) && offset < expected_end {
+                    let mut avail: u32 = 0;
+                    if unsafe { WinHttpQueryDataAvailable(req.0, &raw mut avail) } == 0 {
+                        cancel_c.store(true, Ordering::Relaxed);
+                        return Err(err_of("WinHttpQueryDataAvailable(worker)"));
+                    }
+                    if avail == 0 {
+                        break;
+                    }
+                    let remaining = (expected_end - offset) as usize;
+                    let to_read = (avail as usize).min(buf.len()).min(remaining) as u32;
+                    let mut read_n: u32 = 0;
+                    if unsafe {
+                        WinHttpReadData(req.0, buf.as_mut_ptr().cast(), to_read, &raw mut read_n)
+                    } == 0
+                    {
+                        cancel_c.store(true, Ordering::Relaxed);
+                        return Err(err_of("WinHttpReadData(worker)"));
+                    }
+                    if read_n == 0 {
+                        break;
+                    }
+                    write_all_at(&f_clone, offset, &buf[..read_n as usize])?;
+                    offset += read_n as u64;
+                    let total_done = dl_c.fetch_add(read_n as u64, Ordering::Relaxed) + read_n as u64;
+                    if let Ok(mut cb) = cb_c.try_lock() {
+                        cb(total_done, Some(total_len));
+                    }
+                }
+                if offset != expected_end {
+                    cancel_c.store(true, Ordering::Relaxed);
+                    return Err(HttpError::WinHttp {
+                        op: "parallel_range_eof",
+                        message: format!("Rango incompleto {start}-{end} (recibidos {offset})"),
+                    });
+                }
+                Ok(())
+            }));
+        }
+
+        for h in handles {
+            match h.join() {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => return Err(e),
+                Err(_) => {
+                    return Err(HttpError::WinHttp {
+                        op: "worker_panic",
+                        message: "Hilo de descarga paralelo abortado".to_string(),
+                    });
+                }
+            }
+        }
+        Ok(())
+    });
+
+    drop(base_file);
+    match result {
+        Ok(()) => {
+            if let Ok(mut cb) = progress_cb.lock() {
+                cb(total_len, Some(total_len));
+            }
+            Ok(Some(total_len))
+        }
+        Err(_) => {
+            let _ = std::fs::remove_file(dest);
+            Ok(None)
+        }
+    }
 }
 
 #[cfg(not(windows))]
