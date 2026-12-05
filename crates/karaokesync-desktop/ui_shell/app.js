@@ -310,7 +310,6 @@ async function refreshStatus(autoLaunch) {
     if ($("chk-keep-zip")) $("chk-keep-zip").checked = Boolean(st.keep_offline_zip);
     $("btn-download").disabled = Boolean(st.offline_mode);
     $("engine-path").textContent = st.engine_path || st.engine_dir;
-    await renderComponentsPanel();
 
     if (st.engine_installed) {
       $("status-dot").className = "dot";
@@ -319,11 +318,16 @@ async function refreshStatus(autoLaunch) {
       $("main-desc").textContent = tr("readyDesc");
       $("btn-launch").style.display = "inline-flex";
       if (autoLaunch) {
+        // Arranque rápido: abrir Studio YA. El panel de componentes recorre cientos
+        // de archivos para sumar tamaños y solo hace falta si el usuario se queda
+        // en esta pantalla, así que no se espera antes de lanzar.
         await launchStudio();
       } else {
         $("actions-row").style.display = "flex";
+        await renderComponentsPanel();
       }
     } else {
+      await renderComponentsPanel();
       $("status-dot").className = "dot warn";
       $("status-pill").textContent = tr("missingPill");
       $("main-title").textContent = tr("missingTitle");
