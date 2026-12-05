@@ -9,6 +9,10 @@ use karaokesync_core::dsp_sync::{
     last_energy_ms_f32le_reader, postprocess_vad_probs, read_f32le_all,
     refine_lrc_with_vocal_pcm, scan_energy_probs_f32, VadPostParams,
 };
+use karaokesync_core::manifest::{
+    parse_manifest_json, public_key_hex_from_seed, sign_manifest_with_seed,
+    verify_manifest_signature, OFFICIAL_MANIFEST_PUBKEY_ID,
+};
 use karaokesync_core::subtitles::{build_ass, clip_lines_to_window, AssStyleOptions, LyricLine};
 use karaokesync_core::waveform::compute_peaks_s16le_reader;
 use serde::Deserialize;
@@ -188,6 +192,53 @@ fn cmd_refine_lrc() -> Result<String, String> {
     .map_err(|e| e.to_string())
 }
 
+fn cmd_keygen_manifest(args: &[String]) -> Result<String, String> {
+    let out_path = flag_val(args, "--out").ok_or("falta --out <key_file>")?;
+    let p = PathBuf::from(&out_path);
+    let seed_hex = if p.is_file() {
+        fs::read_to_string(&p)
+            .map_err(|e| format!("no se pudo leer {out_path}: {e}"))?
+            .trim()
+            .to_string()
+    } else {
+        return Err(format!("archivo semilla no encontrado en {out_path}"));
+    };
+    let pubkey_hex = public_key_hex_from_seed(&seed_hex).map_err(|e| e.to_string())?;
+    serde_json::to_string(&serde_json::json!({
+        "ok": true,
+        "key_file": out_path,
+        "key_id": OFFICIAL_MANIFEST_PUBKEY_ID,
+        "pubkey_hex": pubkey_hex,
+    }))
+    .map_err(|e| e.to_string())
+}
+
+fn cmd_sign_manifest(args: &[String]) -> Result<String, String> {
+    let manifest_path = flag_val(args, "--manifest").ok_or("falta --manifest <latest.json>")?;
+    let key_path = flag_val(args, "--key-file").ok_or("falta --key-file <seed.key>")?;
+    let raw_manifest = fs::read_to_string(&manifest_path)
+        .map_err(|e| format!("no se pudo leer {manifest_path}: {e}"))?;
+    let seed_hex = fs::read_to_string(&key_path)
+        .map_err(|e| format!("no se pudo leer {key_path}: {e}"))?;
+    let mut manifest = parse_manifest_json(&raw_manifest).map_err(|e| e.to_string())?;
+    manifest.signature_key_id = Some(OFFICIAL_MANIFEST_PUBKEY_ID.to_string());
+    let sig = sign_manifest_with_seed(&manifest, &seed_hex).map_err(|e| e.to_string())?;
+    manifest.signature = Some(sig.clone());
+    let pubkey_hex = public_key_hex_from_seed(&seed_hex).map_err(|e| e.to_string())?;
+    verify_manifest_signature(&manifest, &pubkey_hex, true).map_err(|e| e.to_string())?;
+    let encoded = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
+    fs::write(&manifest_path, format!("{encoded}\n"))
+        .map_err(|e| format!("no se pudo escribir {manifest_path}: {e}"))?;
+    serde_json::to_string(&serde_json::json!({
+        "ok": true,
+        "manifest": manifest_path,
+        "key_id": OFFICIAL_MANIFEST_PUBKEY_ID,
+        "pubkey_hex": pubkey_hex,
+        "signature": sig,
+    }))
+    .map_err(|e| e.to_string())
+}
+
 fn cmd_jewel_case_png(args: &[String]) -> Result<String, String> {
     let out_path = flag_val(args, "--out").ok_or("falta --out")?;
     let p = PathBuf::from(&out_path);
@@ -261,6 +312,8 @@ fn main() -> ExitCode {
         "vad-postprocess" => cmd_vad_postprocess(),
         "refine-lrc" => cmd_refine_lrc(),
         "jewel-case-png" => cmd_jewel_case_png(rest),
+        "keygen-manifest" => cmd_keygen_manifest(rest),
+        "sign-manifest" => cmd_sign_manifest(rest),
         "info" | "--version" => Ok(serde_json::json!({
             "name": "sonorasync-rs",
             "version": karaokesync_core::APP_VERSION,

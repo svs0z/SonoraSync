@@ -1,8 +1,20 @@
-//! Manifiesto de release (`latest.json`) y validación estricta de URLs HTTPS.
+//! Manifiesto de release (`latest.json`), dependencias modulares, firma Ed25519
+//! y validación estricta de URLs HTTPS.
 
 use crate::utf8_safe::strip_ascii_prefix_ignore_case;
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use thiserror::Error;
+
+/// Identificador de la clave oficial de firma de manifiestos de SonoraSync.
+pub const OFFICIAL_MANIFEST_PUBKEY_ID: &str = "sonorasync-release-ed25519-v1";
+
+/// Clave pública Ed25519 (32 bytes = 64 hex) oficial incrustada en SonoraSync.
+/// Solo los manifiestos `schema_version >= 2` firmados con la clave privada
+/// correspondiente superan la verificación estricta de integridad.
+pub const OFFICIAL_MANIFEST_PUBKEY_HEX: &str =
+    "b17b10e96d18f8e19e5bfcc58196528cd419cdb6ae8a88e9a0a051bfce0c2c91";
 
 /// Hosts HTTPS oficiales permitidos para descargar el manifiesto, el motor IA o actualizaciones.
 pub const ALLOWED_DOWNLOAD_HOSTS: &[&str] = &[
@@ -49,6 +61,23 @@ pub struct LatestManifest {
     pub engine_archive: AssetSpec,
     #[serde(default)]
     pub components: Vec<ComponentSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature_key_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct CanonicalManifest<'a> {
+    schema_version: u32,
+    version: &'a str,
+    engine_version: &'a str,
+    released_at: &'a str,
+    notes_url: &'a Option<String>,
+    desktop_setup: &'a AssetSpec,
+    engine_archive: &'a AssetSpec,
+    components: &'a [ComponentSpec],
+    signature_key_id: &'a Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +97,14 @@ pub enum ManifestError {
     HostNotAllowed { host: String, allowed: &'static [&'static str] },
     #[error("manifiesto JSON inválido: {0}")]
     InvalidJson(#[from] serde_json::Error),
+    #[error("componente '{component}' no encontrado o dependencia '{dependency}' ausente en el manifiesto")]
+    MissingDependency { component: String, dependency: String },
+    #[error("ciclo de dependencias detectado involucrando a '{0}'")]
+    DependencyCycle(String),
+    #[error("el manifiesto v2 no incluye firma criptográfica Ed25519")]
+    MissingSignature,
+    #[error("firma Ed25519 del manifiesto inválida: {0}")]
+    InvalidSignature(String),
 }
 
 /// Comprueba que `offline_mode` no esté activo antes de intentar cualquier conexión de red.
@@ -127,6 +164,243 @@ pub fn validate_https_download_url(raw_url: &str) -> Result<ParsedHttpsUrl, Mani
 pub fn parse_manifest_json(json_str: &str) -> Result<LatestManifest, ManifestError> {
     let manifest: LatestManifest = serde_json::from_str(json_str)?;
     Ok(manifest)
+}
+
+fn encode_hex_lower(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn decode_hex_fixed<const N: usize>(raw: &str) -> Result<[u8; N], String> {
+    let trimmed = raw.trim();
+    if trimmed.len() != N * 2 {
+        return Err(format!(
+            "longitud hex inválida: esperados {} caracteres, recibidos {}",
+            N * 2,
+            trimmed.len()
+        ));
+    }
+    let mut out = [0u8; N];
+    let bytes = trimmed.as_bytes();
+    for i in 0..N {
+        let hi = (bytes[i * 2] as char)
+            .to_digit(16)
+            .ok_or_else(|| "carácter hex inválido".to_string())?;
+        let lo = (bytes[i * 2 + 1] as char)
+            .to_digit(16)
+            .ok_or_else(|| "carácter hex inválido".to_string())?;
+        out[i] = ((hi << 4) | lo) as u8;
+    }
+    Ok(out)
+}
+
+/// Construye el payload canónico binario firmado para evitar ambigüedades de formato JSON.
+pub fn canonical_manifest_payload(manifest: &LatestManifest) -> Result<Vec<u8>, ManifestError> {
+    let view = CanonicalManifest {
+        schema_version: manifest.schema_version,
+        version: &manifest.version,
+        engine_version: &manifest.engine_version,
+        released_at: &manifest.released_at,
+        notes_url: &manifest.notes_url,
+        desktop_setup: &manifest.desktop_setup,
+        engine_archive: &manifest.engine_archive,
+        components: &manifest.components,
+        signature_key_id: &manifest.signature_key_id,
+    };
+    let mut buf = b"sonorasync-manifest-v2\n".to_vec();
+    let json_bytes = serde_json::to_vec(&view)?;
+    buf.extend_from_slice(&json_bytes);
+    Ok(buf)
+}
+
+/// Obtiene la clave pública Ed25519 en hex (64 caracteres) desde una semilla de 32 bytes hex.
+pub fn public_key_hex_from_seed(seed_hex: &str) -> Result<String, ManifestError> {
+    let seed = decode_hex_fixed::<32>(seed_hex).map_err(ManifestError::InvalidSignature)?;
+    let signing = SigningKey::from_bytes(&seed);
+    Ok(encode_hex_lower(&signing.verifying_key().to_bytes()))
+}
+
+/// Firma un manifiesto con una semilla privada Ed25519 de 32 bytes en hexadecimal.
+pub fn sign_manifest_with_seed(
+    manifest: &LatestManifest,
+    seed_hex: &str,
+) -> Result<String, ManifestError> {
+    let seed = decode_hex_fixed::<32>(seed_hex).map_err(ManifestError::InvalidSignature)?;
+    let signing = SigningKey::from_bytes(&seed);
+    let payload = canonical_manifest_payload(manifest)?;
+    let sig = signing.sign(&payload);
+    Ok(encode_hex_lower(&sig.to_bytes()))
+}
+
+/// Verifica la firma Ed25519 de un manifiesto.
+/// - Si trae `signature`, SIEMPRE debe verificar estrictamente frente a `pubkey_hex`.
+/// - Si no trae `signature`, exige firma cuando `require_for_v2 && manifest.schema_version >= 2`.
+pub fn verify_manifest_signature(
+    manifest: &LatestManifest,
+    pubkey_hex: &str,
+    require_for_v2: bool,
+) -> Result<bool, ManifestError> {
+    let Some(ref sig_hex) = manifest.signature else {
+        if require_for_v2 && manifest.schema_version >= 2 {
+            return Err(ManifestError::MissingSignature);
+        }
+        return Ok(false);
+    };
+    if let Some(ref key_id) = manifest.signature_key_id {
+        if key_id.trim() != OFFICIAL_MANIFEST_PUBKEY_ID {
+            return Err(ManifestError::InvalidSignature(format!(
+                "signature_key_id no reconocido: {key_id}"
+            )));
+        }
+    }
+    let pk_bytes = decode_hex_fixed::<32>(pubkey_hex).map_err(ManifestError::InvalidSignature)?;
+    let verifying = VerifyingKey::from_bytes(&pk_bytes)
+        .map_err(|e| ManifestError::InvalidSignature(format!("clave pública inválida: {e}")))?;
+    let sig_bytes = decode_hex_fixed::<64>(sig_hex).map_err(ManifestError::InvalidSignature)?;
+    let sig = Signature::from_bytes(&sig_bytes);
+    let payload = canonical_manifest_payload(manifest)?;
+    verifying
+        .verify_strict(&payload, &sig)
+        .map_err(|e| ManifestError::InvalidSignature(format!("verificación criptográfica fallida: {e}")))?;
+    Ok(true)
+}
+
+fn find_manifest_component(manifest: &LatestManifest, id: &str) -> Option<ComponentSpec> {
+    if let Some(found) = manifest
+        .components
+        .iter()
+        .find(|c| c.id.eq_ignore_ascii_case(id))
+    {
+        return Some(found.clone());
+    }
+    if id.eq_ignore_ascii_case("ai-engine") {
+        return Some(ComponentSpec {
+            id: "ai-engine".to_string(),
+            version: manifest.engine_version.clone(),
+            url: manifest.engine_archive.url.clone(),
+            sha256: manifest.engine_archive.sha256.clone(),
+            size_bytes: manifest.engine_archive.size_bytes,
+            installed_size_bytes: manifest.engine_archive.size_bytes.saturating_mul(3),
+            dependencies: Vec::new(),
+            capabilities: vec![
+                "ai_alignment".to_string(),
+                "silero_vad".to_string(),
+                "vocal_separation".to_string(),
+            ],
+            min_disk_space: manifest.engine_archive.size_bytes.saturating_mul(4),
+        });
+    }
+    None
+}
+
+/// Resuelve en orden topológico las dependencias de `target_id` (dependencias primero, `target_id` al final).
+/// Omite `"core"` porque viene integrado en la aplicación base. Detecta dependencias ausentes y ciclos.
+pub fn resolve_install_order(
+    manifest: &LatestManifest,
+    target_id: &str,
+) -> Result<Vec<ComponentSpec>, ManifestError> {
+    let target_norm = target_id.trim().to_ascii_lowercase();
+    if find_manifest_component(manifest, &target_norm).is_none() {
+        return Err(ManifestError::MissingDependency {
+            component: target_norm.clone(),
+            dependency: target_norm,
+        });
+    }
+
+    let mut visiting = BTreeSet::new();
+    let mut visited = BTreeSet::new();
+    let mut order = Vec::new();
+
+    fn dfs(
+        manifest: &LatestManifest,
+        cur: &str,
+        visiting: &mut BTreeSet<String>,
+        visited: &mut BTreeSet<String>,
+        order: &mut Vec<ComponentSpec>,
+    ) -> Result<(), ManifestError> {
+        let cur_norm = cur.trim().to_ascii_lowercase();
+        if cur_norm == "core" || visited.contains(&cur_norm) {
+            return Ok(());
+        }
+        if !visiting.insert(cur_norm.clone()) {
+            return Err(ManifestError::DependencyCycle(cur_norm));
+        }
+        let spec = find_manifest_component(manifest, &cur_norm).ok_or_else(|| {
+            ManifestError::MissingDependency {
+                component: cur_norm.clone(),
+                dependency: cur_norm.clone(),
+            }
+        })?;
+        for dep in &spec.dependencies {
+            let dep_norm = dep.trim().to_ascii_lowercase();
+            if dep_norm.is_empty() || dep_norm == "core" {
+                continue;
+            }
+            if find_manifest_component(manifest, &dep_norm).is_none() {
+                return Err(ManifestError::MissingDependency {
+                    component: cur_norm.clone(),
+                    dependency: dep_norm,
+                });
+            }
+            dfs(manifest, &dep_norm, visiting, visited, order)?;
+        }
+        visiting.remove(&cur_norm);
+        visited.insert(cur_norm);
+        order.push(spec);
+        Ok(())
+    }
+
+    dfs(manifest, &target_norm, &mut visiting, &mut visited, &mut order)?;
+    Ok(order)
+}
+
+/// Devuelve qué componentes actualmente instalados dependen de `target_id`.
+pub fn find_dependents(
+    manifest: &LatestManifest,
+    target_id: &str,
+    installed_ids: &[String],
+) -> Vec<String> {
+    let target_norm = target_id.trim().to_ascii_lowercase();
+    let installed_set: BTreeSet<String> = installed_ids
+        .iter()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .collect();
+    let mut deps = Vec::new();
+    for spec in &manifest.components {
+        let cid = spec.id.trim().to_ascii_lowercase();
+        if cid == target_norm || !installed_set.contains(&cid) {
+            continue;
+        }
+        if spec
+            .dependencies
+            .iter()
+            .any(|d| d.trim().eq_ignore_ascii_case(&target_norm))
+        {
+            deps.push(spec.id.clone());
+        }
+    }
+    deps
+}
+
+/// Calcula las capacidades efectivas habilitadas según los componentes instalados y el manifiesto.
+pub fn active_capabilities(manifest: &LatestManifest, installed_ids: &[String]) -> Vec<String> {
+    let mut caps = BTreeSet::new();
+    for id in installed_ids {
+        let norm = id.trim().to_ascii_lowercase();
+        if let Some(spec) = find_manifest_component(manifest, &norm) {
+            for cap in spec.capabilities {
+                if !cap.trim().is_empty() {
+                    caps.insert(cap);
+                }
+            }
+        }
+    }
+    caps.into_iter().collect()
 }
 
 /// Divide un recurso grande (`>= 8 MiB`) en rangos contiguos `[start, end]` para descarga paralela.
@@ -283,5 +557,133 @@ mod tests {
         assert_eq!(parsed_mod.components[0].id, "video-tools");
         assert_eq!(parsed_mod.components[0].installed_size_bytes, 75_000_000);
         assert_eq!(parsed_mod.components[0].capabilities, vec!["mp4_export", "video_decode"]);
+    }
+
+    #[test]
+    fn resolves_dependencies_topologically_and_rejects_cycles_or_missing() {
+        let base_asset = AssetSpec {
+            name: "stub".to_string(),
+            url: "https://github.com/svs0z/SonoraSync/releases/download/v3.0.0/stub.zip".to_string(),
+            sha256: "0000".to_string(),
+            size_bytes: 100,
+        };
+        let manifest = LatestManifest {
+            schema_version: 2,
+            version: "3.0.0".to_string(),
+            engine_version: "3.0.0".to_string(),
+            released_at: "2026-12-04T00:00:00Z".to_string(),
+            notes_url: None,
+            desktop_setup: base_asset.clone(),
+            engine_archive: base_asset.clone(),
+            components: vec![
+                ComponentSpec {
+                    id: "ai-engine".to_string(),
+                    version: "3.0.0".to_string(),
+                    url: base_asset.url.clone(),
+                    sha256: "11".to_string(),
+                    size_bytes: 10,
+                    installed_size_bytes: 20,
+                    dependencies: vec![],
+                    capabilities: vec!["ai_alignment".to_string()],
+                    min_disk_space: 30,
+                },
+                ComponentSpec {
+                    id: "video-tools".to_string(),
+                    version: "3.0.0".to_string(),
+                    url: base_asset.url.clone(),
+                    sha256: "22".to_string(),
+                    size_bytes: 10,
+                    installed_size_bytes: 20,
+                    dependencies: vec!["ai-engine".to_string()],
+                    capabilities: vec!["mp4_export".to_string()],
+                    min_disk_space: 30,
+                },
+                ComponentSpec {
+                    id: "pro-fx".to_string(),
+                    version: "3.0.0".to_string(),
+                    url: base_asset.url,
+                    sha256: "33".to_string(),
+                    size_bytes: 10,
+                    installed_size_bytes: 20,
+                    dependencies: vec!["video-tools".to_string(), "ai-engine".to_string()],
+                    capabilities: vec!["lut_fx".to_string()],
+                    min_disk_space: 30,
+                },
+            ],
+            signature_key_id: None,
+            signature: None,
+        };
+
+        let order: Vec<String> = resolve_install_order(&manifest, "pro-fx")
+            .unwrap()
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
+        assert_eq!(order, vec!["ai-engine", "video-tools", "pro-fx"]);
+
+        let installed = vec!["ai-engine".to_string(), "video-tools".to_string()];
+        assert_eq!(
+            find_dependents(&manifest, "ai-engine", &installed),
+            vec!["video-tools"]
+        );
+        assert_eq!(
+            active_capabilities(&manifest, &installed),
+            vec!["ai_alignment", "mp4_export"]
+        );
+
+        let mut broken = manifest.clone();
+        broken.components[1].dependencies = vec!["nonexistent".to_string()];
+        assert!(matches!(
+            resolve_install_order(&broken, "video-tools"),
+            Err(ManifestError::MissingDependency { .. })
+        ));
+
+        let mut cyclic = manifest;
+        cyclic.components[0].dependencies = vec!["pro-fx".to_string()];
+        assert!(matches!(
+            resolve_install_order(&cyclic, "pro-fx"),
+            Err(ManifestError::DependencyCycle(_))
+        ));
+    }
+
+    #[test]
+    fn ed25519_signs_verifies_and_rejects_tampered_or_unsigned_v2() {
+        let base_asset = AssetSpec {
+            name: "stub".to_string(),
+            url: "https://github.com/svs0z/SonoraSync/releases/download/v3.0.0/stub.zip".to_string(),
+            sha256: "abcd".to_string(),
+            size_bytes: 100,
+        };
+        let seed_hex = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20";
+        let pubkey_hex = public_key_hex_from_seed(seed_hex).unwrap();
+
+        let mut manifest = LatestManifest {
+            schema_version: 2,
+            version: "3.0.0".to_string(),
+            engine_version: "3.0.0".to_string(),
+            released_at: "2026-12-04T00:00:00Z".to_string(),
+            notes_url: None,
+            desktop_setup: base_asset.clone(),
+            engine_archive: base_asset,
+            components: vec![],
+            signature_key_id: Some(OFFICIAL_MANIFEST_PUBKEY_ID.to_string()),
+            signature: None,
+        };
+
+        assert!(matches!(
+            verify_manifest_signature(&manifest, &pubkey_hex, true),
+            Err(ManifestError::MissingSignature)
+        ));
+
+        let sig = sign_manifest_with_seed(&manifest, seed_hex).unwrap();
+        manifest.signature = Some(sig);
+        assert!(verify_manifest_signature(&manifest, &pubkey_hex, true).unwrap());
+
+        let mut tampered = manifest.clone();
+        tampered.desktop_setup.sha256 = "deadbeef".to_string();
+        assert!(matches!(
+            verify_manifest_signature(&tampered, &pubkey_hex, true),
+            Err(ManifestError::InvalidSignature(_))
+        ));
     }
 }

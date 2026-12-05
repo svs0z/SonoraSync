@@ -7,7 +7,9 @@
 use crate::winhttp::{download_https_fast, fetch_https_text};
 use karaokesync_core::integrity::{lookup_sha256sum, sha256_file_streaming, verify_file_sha256};
 use karaokesync_core::manifest::{
-    ensure_online, parse_manifest_json, validate_https_download_url, LatestManifest,
+    ensure_online, find_dependents, parse_manifest_json, resolve_install_order,
+    validate_https_download_url, verify_manifest_signature, ComponentSpec, LatestManifest,
+    OFFICIAL_MANIFEST_PUBKEY_HEX,
 };
 use karaokesync_core::paths::{
     available_disk_space_bytes, dir_size_bytes, is_valid_filesystem_path, AppPaths, ENGINE_EXE_NAME,
@@ -185,6 +187,17 @@ impl EngineManager {
         if desktop_rs.is_file() {
             cmd.env("SONORASYNC_RS", &desktop_rs);
         }
+        let models_dir = paths.models_cache_dir();
+        let hf_dir = models_dir.join("huggingface");
+        let _ = fs::create_dir_all(models_dir.join("torch"));
+        let _ = fs::create_dir_all(hf_dir.join("hub"));
+        let _ = fs::create_dir_all(models_dir.join("whisper"));
+        cmd.env("SONORASYNC_MODELS_DIR", &models_dir)
+            .env("TORCH_HOME", models_dir.join("torch"))
+            .env("HF_HOME", &hf_dir)
+            .env("HUGGINGFACE_HUB_CACHE", hf_dir.join("hub"))
+            .env("XDG_CACHE_HOME", &models_dir);
+
         let vt_dir = paths.video_tools_dir();
         if vt_dir.is_dir() {
             cmd.env("SONORASYNC_VIDEO_TOOLS_DIR", &vt_dir);
@@ -360,7 +373,17 @@ impl EngineManager {
             2.0,
         );
         let manifest = fetch_verified_manifest(manifest_url_override)?;
+        self.install_engine_from_manifest(&manifest, app)?;
+        Ok(self.status())
+    }
 
+    fn install_engine_from_manifest(
+        &self,
+        manifest: &LatestManifest,
+        app: &AppHandle,
+    ) -> Result<(), String> {
+        let paths = AppPaths::detect();
+        let cfg = paths.load_config();
         let asset = &manifest.engine_archive;
         validate_https_download_url(&asset.url).map_err(|e| e.to_string())?;
 
@@ -443,13 +466,13 @@ impl EngineManager {
         updated_cfg.installed_engine_version = Some(manifest.engine_version.clone());
         updated_cfg
             .installed_components
-            .insert("ai-engine".to_string(), manifest.engine_version);
+            .insert("ai-engine".to_string(), manifest.engine_version.clone());
         paths
             .save_config(&updated_cfg)
             .map_err(|e| format!("Error guardando configuración: {e}"))?;
 
         emit_progress(app, "done", "Motor IA instalado y verificado.", 100, Some(100), 100.0);
-        Ok(self.status())
+        Ok(())
     }
 
     pub fn storage_summary(&self) -> StorageSummary {
@@ -489,7 +512,7 @@ impl EngineManager {
         }
 
         let mut model_caches_bytes: u64 = 0;
-        for mc_dir in AppPaths::model_cache_dirs() {
+        for mc_dir in paths.model_cache_dirs() {
             model_caches_bytes = model_caches_bytes.saturating_add(dir_size_bytes(&mc_dir));
         }
 
@@ -504,7 +527,7 @@ impl EngineManager {
             version: Some(karaokesync_core::APP_VERSION.to_string()),
             required: true,
             disk_bytes: core_bytes,
-            download_size_bytes: Some(5_164_359),
+            download_size_bytes: Some(5_217_662),
             capabilities: vec![
                 "studio_ui".to_string(),
                 "dsp_sync".to_string(),
@@ -576,39 +599,57 @@ impl EngineManager {
         app: &AppHandle,
     ) -> Result<StorageSummary, String> {
         let cid = component_id.trim().to_ascii_lowercase();
-        if cid == "ai-engine" {
-            self.download_and_install_engine(manifest_url_override, app)?;
-            return Ok(self.storage_summary());
-        }
         if cid == "core" {
             return Err("SonoraSync Core ya está instalado como aplicación base.".to_string());
         }
 
         let paths = AppPaths::detect();
-        let dest_dir = paths.component_dir(&cid)?;
         let cfg = paths.load_config();
         ensure_online(cfg.offline_mode).map_err(|e| e.to_string())?;
 
         emit_progress(
             app,
             "manifest",
-            &format!("Consultando manifiesto para '{cid}'..."),
+            &format!("Consultando y verificando manifiesto para '{cid}'..."),
             0,
             None,
             2.0,
         );
         let manifest = fetch_verified_manifest(manifest_url_override)?;
-        let spec = manifest
-            .components
-            .iter()
-            .find(|c| c.id.eq_ignore_ascii_case(&cid))
-            .ok_or_else(|| {
-                format!(
-                    "El manifiesto v{} no incluye el paquete modular '{cid}'.",
-                    manifest.version
-                )
-            })?
-            .clone();
+        let install_plan = resolve_install_order(&manifest, &cid).map_err(|e| e.to_string())?;
+
+        for spec in install_plan {
+            let cur_id = spec.id.trim().to_ascii_lowercase();
+            let is_target = cur_id == cid;
+            if cur_id == "ai-engine" {
+                let engine_present = paths.resolve_engine_executable(&paths.load_config()).is_some();
+                if is_target || !engine_present {
+                    self.install_engine_from_manifest(&manifest, app)?;
+                }
+                continue;
+            }
+            let dep_dir = paths.component_dir(&cur_id)?;
+            let already_installed = if cur_id == "video-tools" {
+                dep_dir.join("ffmpeg.exe").is_file()
+            } else {
+                dep_dir.is_dir() && dir_size_bytes(&dep_dir) > 0
+            };
+            if is_target || !already_installed {
+                self.install_single_component_spec(&spec, app)?;
+            }
+        }
+        Ok(self.storage_summary())
+    }
+
+    fn install_single_component_spec(
+        &self,
+        spec: &ComponentSpec,
+        app: &AppHandle,
+    ) -> Result<(), String> {
+        let cid = spec.id.trim().to_ascii_lowercase();
+        let paths = AppPaths::detect();
+        let dest_dir = paths.component_dir(&cid)?;
+        let cfg = paths.load_config();
 
         validate_https_download_url(&spec.url).map_err(|e| e.to_string())?;
 
@@ -702,7 +743,9 @@ impl EngineManager {
         }
 
         let mut updated_cfg = paths.load_config();
-        updated_cfg.installed_components.insert(cid.clone(), spec.version);
+        updated_cfg
+            .installed_components
+            .insert(cid.clone(), spec.version.clone());
         paths
             .save_config(&updated_cfg)
             .map_err(|e| format!("Error guardando configuración: {e}"))?;
@@ -715,7 +758,7 @@ impl EngineManager {
             Some(100),
             100.0,
         );
-        Ok(self.storage_summary())
+        Ok(())
     }
 
     pub fn remove_component(&self, component_id: &str) -> Result<StorageSummary, String> {
@@ -724,16 +767,40 @@ impl EngineManager {
             return Err("SonoraSync Core no se puede desinstalar desde aquí.".to_string());
         }
         let paths = AppPaths::detect();
+        let cfg = paths.load_config();
+
+        // Comprueba dependencias inversas para no romper otros módulos activos.
+        let mut installed_ids: Vec<String> = cfg.installed_components.keys().cloned().collect();
+        if paths.resolve_engine_executable(&cfg).is_some()
+            && !installed_ids.iter().any(|x| x.eq_ignore_ascii_case("ai-engine"))
+        {
+            installed_ids.push("ai-engine".to_string());
+        }
+        if paths.video_tools_dir().join("ffmpeg.exe").is_file()
+            && !installed_ids.iter().any(|x| x.eq_ignore_ascii_case("video-tools"))
+        {
+            installed_ids.push("video-tools".to_string());
+        }
+        if let Some(manifest) = load_cached_verified_manifest(&paths) {
+            let dependents = find_dependents(&manifest, &cid, &installed_ids);
+            if !dependents.is_empty() {
+                return Err(format!(
+                    "No se puede desinstalar '{cid}' porque otros módulos instalados dependen de él: {}.",
+                    dependents.join(", ")
+                ));
+            }
+        }
+
         if cid == "ai-engine" {
             self.stop_engine();
             if paths.engine_dir().exists() {
                 fs::remove_dir_all(paths.engine_dir())
                     .map_err(|e| format!("No se pudo desinstalar el motor IA: {e}"))?;
             }
-            let mut cfg = paths.load_config();
-            cfg.installed_engine_version = None;
-            cfg.installed_components.remove("ai-engine");
-            let _ = paths.save_config(&cfg);
+            let mut updated = paths.load_config();
+            updated.installed_engine_version = None;
+            updated.installed_components.remove("ai-engine");
+            let _ = paths.save_config(&updated);
             return Ok(self.storage_summary());
         }
 
@@ -743,9 +810,9 @@ impl EngineManager {
             fs::remove_dir_all(&target_dir)
                 .map_err(|e| format!("No se pudo desinstalar '{cid}': {e}"))?;
         }
-        let mut cfg = paths.load_config();
-        cfg.installed_components.remove(&cid);
-        let _ = paths.save_config(&cfg);
+        let mut updated = paths.load_config();
+        updated.installed_components.remove(&cid);
+        let _ = paths.save_config(&updated);
         Ok(self.storage_summary())
     }
 
@@ -780,7 +847,8 @@ impl EngineManager {
         }
 
         if include_models {
-            for mc_dir in AppPaths::model_cache_dirs() {
+            // Limpia únicamente la caché privada de modelos propiedad de SonoraSync.
+            for mc_dir in paths.model_cache_dirs() {
                 if mc_dir.is_dir() {
                     let _ = fs::remove_dir_all(&mc_dir);
                 }
@@ -854,8 +922,22 @@ impl EngineManager {
                 fs::remove_dir_all(paths.engine_dir())
                     .map_err(|e| format!("No se pudo eliminar el motor IA: {e}"))?;
             }
+            if paths.components_dir().exists() {
+                fs::remove_dir_all(paths.components_dir())
+                    .map_err(|e| format!("No se pudieron eliminar los módulos opcionales: {e}"))?;
+            }
+            for mc_dir in paths.model_cache_dirs() {
+                if mc_dir.is_dir() {
+                    let _ = fs::remove_dir_all(&mc_dir);
+                }
+            }
+            let cached_manifest = paths.local_data_dir.join("manifest.cached.json");
+            if cached_manifest.is_file() {
+                let _ = fs::remove_file(&cached_manifest);
+            }
             let mut cfg = paths.load_config();
             cfg.installed_engine_version = None;
+            cfg.installed_components.clear();
             let _ = paths.save_config(&cfg);
         }
 
@@ -964,7 +1046,23 @@ fn fetch_verified_manifest(override_url: Option<&str>) -> Result<LatestManifest,
         .unwrap_or(&cfg.manifest_url);
     validate_https_download_url(url).map_err(|e| e.to_string())?;
     let raw = fetch_https_text(url, cfg.offline_mode).map_err(|e| e.to_string())?;
-    parse_manifest_json(&raw).map_err(|e| e.to_string())
+    let manifest = parse_manifest_json(&raw).map_err(|e| e.to_string())?;
+    verify_manifest_signature(&manifest, OFFICIAL_MANIFEST_PUBKEY_HEX, true)
+        .map_err(|e| e.to_string())?;
+    let cached_path = paths.local_data_dir.join("manifest.cached.json");
+    if let Some(parent) = cached_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(&cached_path, &raw);
+    Ok(manifest)
+}
+
+fn load_cached_verified_manifest(paths: &AppPaths) -> Option<LatestManifest> {
+    let cached_path = paths.local_data_dir.join("manifest.cached.json");
+    let raw = fs::read_to_string(cached_path).ok()?;
+    let manifest = parse_manifest_json(&raw).ok()?;
+    verify_manifest_signature(&manifest, OFFICIAL_MANIFEST_PUBKEY_HEX, true).ok()?;
+    Some(manifest)
 }
 
 fn find_adjacent_sha256(zip_path: &Path) -> Option<String> {

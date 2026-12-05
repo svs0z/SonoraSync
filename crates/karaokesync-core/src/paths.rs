@@ -107,6 +107,19 @@ impl AppPaths {
         self.components_dir().join("video-tools")
     }
 
+    /// Carpeta privada para pesos de modelos descargados por SonoraSync.
+    /// Se aísla de `~/.cache/{torch,huggingface,whisper}` para no interferir
+    /// ni borrar nunca cachés de otras aplicaciones instaladas en el equipo.
+    pub fn models_cache_dir(&self) -> PathBuf {
+        if let Some(custom) = std::env::var_os("SONORASYNC_MODELS_DIR") {
+            let trimmed = PathBuf::from(custom);
+            if !trimmed.as_os_str().is_empty() {
+                return trimmed;
+            }
+        }
+        self.local_data_dir.join("models")
+    }
+
     /// Directorios temporales donde el motor guarda stems/resultados cacheados.
     pub fn temp_cache_dirs() -> Vec<PathBuf> {
         let tmp = std::env::temp_dir();
@@ -116,20 +129,9 @@ impl AppPaths {
         ]
     }
 
-    /// Directorios de caché de modelos IA (PyTorch, HuggingFace, Whisper).
-    pub fn model_cache_dirs() -> Vec<PathBuf> {
-        let home = std::env::var_os("USERPROFILE")
-            .or_else(|| std::env::var_os("HOME"))
-            .map(PathBuf::from);
-        let Some(base) = home else {
-            return Vec::new();
-        };
-        let cache = base.join(".cache");
-        vec![
-            cache.join("torch"),
-            cache.join("huggingface"),
-            cache.join("whisper"),
-        ]
+    /// Directorios de caché de modelos propiedad exclusiva de SonoraSync.
+    pub fn model_cache_dirs(&self) -> Vec<PathBuf> {
+        vec![self.models_cache_dir()]
     }
 
     pub fn load_config(&self) -> AppConfig {
@@ -392,5 +394,24 @@ mod tests {
             reparsed.installed_components.get("video-tools").map(String::as_str),
             Some("3.0.0")
         );
+    }
+
+    #[test]
+    fn models_cache_dir_is_private_and_never_touches_global_user_cache() {
+        let paths = AppPaths {
+            local_data_dir: PathBuf::from(r"C:\Temp\Local\SonoraSync"),
+            roaming_config_dir: PathBuf::from(r"C:\Temp\Roaming\SonoraSync"),
+            exe_dir: PathBuf::from(r"C:\Temp\App"),
+        };
+        let dirs = paths.model_cache_dirs();
+        assert_eq!(dirs.len(), 1);
+        let p = &dirs[0];
+        let lower = p.to_string_lossy().to_ascii_lowercase();
+        assert!(!lower.contains(r"\.cache\torch"));
+        assert!(!lower.contains(r"\.cache\huggingface"));
+        assert!(!lower.contains(r"\.cache\whisper"));
+        if std::env::var_os("SONORASYNC_MODELS_DIR").is_none() {
+            assert_eq!(p, &PathBuf::from(r"C:\Temp\Local\SonoraSync\models"));
+        }
     }
 }

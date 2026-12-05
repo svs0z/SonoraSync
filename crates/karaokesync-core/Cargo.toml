@@ -7,6 +7,7 @@ authors.workspace = true
 description = "Core contracts, UTF-8/SHA-256 guards, engine locator, and Windows process safety for KaraokeSync v2 Hybrid"
 
 [dependencies]
+ed25519-dalek.workspace = true
 image.workspace = true
 serde.workspace = true
 serde_json.workspace = true
