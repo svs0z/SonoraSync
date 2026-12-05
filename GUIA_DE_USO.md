@@ -36,7 +36,7 @@ SonoraSync escucha una canción y te dice:
 | | |
 |---|---|
 | **Sistema** | Windows 10 u 11 (también funciona en Linux y macOS, ver el `README.md`) |
-| **Espacio en disco** | Unos 4 GB con todo instalado (PyTorch y Demucs ocupan bastante) |
+| **Espacio en disco** | ~535 MB base (`SonoraSync` 13 MB + Motor IA modular 518 MB) + ~211 MB opcional de Video Tools + ~1,5–2,1 GB en cachés de modelos al usarse |
 | **Internet** | Solo la primera vez, para descargar los modelos. Después funciona sin conexión |
 | **Tarjeta gráfica** | No hace falta. Con CPU funciona; con GPU NVIDIA va mucho más rápido |
 | **Conocimientos** | Ninguno. Los comandos se copian y se pegan |
@@ -54,9 +54,9 @@ activado, y entonces verás errores de tipo *"No module named 'numpy'"* o
 
 ## 2. Instalación en Windows
 
-1. Descarga **`SonoraSync_Setup_2.1.0-win64.exe`** (~4,9 MB) desde la página de *Releases*.
+1. Descarga **`SonoraSync_Setup_3.0.0-win64.exe`** (~5,0 MB) desde la página de *Releases*.
 2. Ejecuta el instalador, acepta los términos de licencia e instala SonoraSync (sin privilegios de administrador obligatorios).
-3. En el primer arranque, deja que **SonoraSync** descargue en paralelo (hasta 6 flujos HTTPS) el Motor IA aligerado verificado con SHA-256 (~309 MB), o instala desde `SonoraSync_Engine_2.1.0-win64.zip` sin conexión.
+3. En el primer arranque, deja que **SonoraSync** descargue en paralelo (hasta 6 flujos HTTPS) el Motor IA modular verificado con SHA-256 (**`185 MB` ZIP**) y el paquete opcional **`video-tools` (`77 MB` ZIP)**, o instala desde `SonoraSync_Engine_3.0.0-win64.zip` sin conexión.
 
 No hay que instalar Python, ni ffmpeg, ni herramientas aparte: el cascarón nativo en Rust + Tauri se encarga de todo.
 

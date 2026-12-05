@@ -22,6 +22,23 @@ pub struct AssetSpec {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ComponentSpec {
+    pub id: String,
+    pub version: String,
+    pub url: String,
+    pub sha256: String,
+    pub size_bytes: u64,
+    #[serde(default)]
+    pub installed_size_bytes: u64,
+    #[serde(default)]
+    pub dependencies: Vec<String>,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+    #[serde(default)]
+    pub min_disk_space: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LatestManifest {
     pub schema_version: u32,
     pub version: String,
@@ -30,6 +47,8 @@ pub struct LatestManifest {
     pub notes_url: Option<String>,
     pub desktop_setup: AssetSpec,
     pub engine_archive: AssetSpec,
+    #[serde(default)]
+    pub components: Vec<ComponentSpec>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -199,5 +218,70 @@ mod tests {
             Err(ManifestError::OfflineModeEnabled)
         ));
         assert!(ensure_online(false).is_ok());
+    }
+
+    #[test]
+    fn parses_legacy_and_modular_manifests() {
+        let legacy = r#"{
+          "schema_version": 1,
+          "version": "2.1.0",
+          "engine_version": "2.1.0",
+          "released_at": "2026-12-03T00:00:00Z",
+          "notes_url": null,
+          "desktop_setup": {
+            "name": "SonoraSync_Setup_2.1.0-win64.exe",
+            "url": "https://github.com/svs0z/SonoraSync/releases/download/v2.1.0/SonoraSync_Setup_2.1.0-win64.exe",
+            "sha256": "abcd",
+            "size_bytes": 5164359
+          },
+          "engine_archive": {
+            "name": "SonoraSync_Engine_2.1.0-win64.zip",
+            "url": "https://github.com/svs0z/SonoraSync/releases/download/v2.1.0/SonoraSync_Engine_2.1.0-win64.zip",
+            "sha256": "ef01",
+            "size_bytes": 323734206
+          }
+        }"#;
+        let parsed_legacy = parse_manifest_json(legacy).unwrap();
+        assert_eq!(parsed_legacy.schema_version, 1);
+        assert!(parsed_legacy.components.is_empty());
+
+        let modular = r#"{
+          "schema_version": 2,
+          "version": "3.0.0",
+          "engine_version": "3.0.0",
+          "released_at": "2026-12-04T00:00:00Z",
+          "notes_url": null,
+          "desktop_setup": {
+            "name": "SonoraSync_Setup_3.0.0-win64.exe",
+            "url": "https://github.com/svs0z/SonoraSync/releases/download/v3.0.0/SonoraSync_Setup_3.0.0-win64.exe",
+            "sha256": "abcd",
+            "size_bytes": 5200000
+          },
+          "engine_archive": {
+            "name": "SonoraSync_Engine_3.0.0-win64.zip",
+            "url": "https://github.com/svs0z/SonoraSync/releases/download/v3.0.0/SonoraSync_Engine_3.0.0-win64.zip",
+            "sha256": "ef01",
+            "size_bytes": 200000000
+          },
+          "components": [
+            {
+              "id": "video-tools",
+              "version": "3.0.0",
+              "url": "https://github.com/svs0z/SonoraSync/releases/download/v3.0.0/SonoraSync_VideoTools_3.0.0-win64.zip",
+              "sha256": "1234",
+              "size_bytes": 28000000,
+              "installed_size_bytes": 75000000,
+              "dependencies": [],
+              "capabilities": ["mp4_export", "video_decode"],
+              "min_disk_space": 150000000
+            }
+          ]
+        }"#;
+        let parsed_mod = parse_manifest_json(modular).unwrap();
+        assert_eq!(parsed_mod.schema_version, 2);
+        assert_eq!(parsed_mod.components.len(), 1);
+        assert_eq!(parsed_mod.components[0].id, "video-tools");
+        assert_eq!(parsed_mod.components[0].installed_size_bytes, 75_000_000);
+        assert_eq!(parsed_mod.components[0].capabilities, vec!["mp4_export", "video_decode"]);
     }
 }

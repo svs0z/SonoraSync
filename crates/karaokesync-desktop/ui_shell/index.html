@@ -6,38 +6,49 @@
   <title>SonoraSync Studio</title>
   <style>
     :root {
-      --bg: #080d16;
-      --surface: #0f1726;
-      --surface-2: #162135;
-      --border: #22324d;
-      --text: #eaf1fb;
-      --muted: #8fa2bd;
-      --accent: #22d3a5;
-      --accent-secondary: #38bdf8;
-      --accent-hover: #18b88e;
-      --btn-ink: #071018;
+      --bg: #111318;
+      --surface: #181D25;
+      --surface-2: #1C222B;
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #EEF2F7;
+      --muted: #94A3B8;
+      --accent: #18C995;
+      --accent-secondary: #42CFE0;
+      --accent-hover: #14B586;
+      --btn-ink: #061410;
       --warn: #f59e0b;
       --err: #ef4444;
+      --shadow-shell: 0 24px 60px rgba(0, 0, 0, 0.48);
+    }
+    html[data-appearance="light"] {
+      --bg: #F3F5F8;
+      --surface: #FFFFFF;
+      --surface-2: #F8FAFC;
+      --border: rgba(15, 23, 42, 0.12);
+      --text: #111827;
+      --muted: #4B5563;
+      --accent-hover: #129E75;
+      --shadow-shell: 0 20px 48px rgba(15, 23, 42, 0.12);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       min-height: 100vh;
       background:
-        radial-gradient(640px 360px at 88% 4%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%),
+        radial-gradient(640px 360px at 88% 4%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%),
         var(--bg);
       color: var(--text);
       font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
       display: grid;
       place-items: center;
-      padding: 24px;
+      padding: 20px;
     }
     .shell {
-      width: min(680px, 100%);
+      width: min(740px, 100%);
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 16px;
-      padding: 28px 30px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+      padding: 24px 26px;
+      box-shadow: var(--shadow-shell);
     }
     .topbar {
       display: flex;
@@ -171,7 +182,74 @@
       cursor: pointer;
       transition: background 0.15s, border-color 0.15s, opacity 0.15s;
     }
-    .btn:hover:not(:disabled) { border-color: #3a5278; background: #1c2b45; }
+    .btn:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--surface-2) 85%, var(--accent) 15%); }
+    .btn.small { padding: 5px 10px; font-size: 11.5px; border-radius: 7px; }
+    .components-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 16px;
+    }
+    .comp-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    .comp-list {
+      display: grid;
+      gap: 8px;
+    }
+    .comp-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 11px;
+      border-radius: 9px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .comp-info { min-width: 0; flex: 1; }
+    .comp-name { font-size: 13px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .comp-desc { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+    .comp-tag {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .comp-tag.ok {
+      color: var(--accent);
+      border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
+    }
+    .comp-tag.sys {
+      color: var(--accent-secondary);
+      border-color: color-mix(in srgb, var(--accent-secondary) 45%, transparent);
+      background: color-mix(in srgb, var(--accent-secondary) 12%, transparent);
+    }
+    .comp-storage-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+      padding-top: 9px;
+      border-top: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
     .btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .btn.primary {
       background: var(--accent);
@@ -241,7 +319,7 @@
     <section class="status-card">
       <div class="status-row">
         <span class="badge"><span class="dot" id="status-dot"></span><span id="status-pill">Comprobando...</span></span>
-        <span class="brand-sub" id="version-pill">v2.1.0</span>
+        <span class="brand-sub" id="version-pill">v3.0.0</span>
       </div>
       <div class="title-msg" id="main-title">Iniciando SonoraSync...</div>
       <p class="desc-msg" id="main-desc">Comprobando si el motor IA local está disponible.</p>
@@ -258,6 +336,18 @@
       <div class="error-box" id="error-box"></div>
     </section>
 
+    <section class="components-box" id="components-section" aria-label="Componentes de SonoraSync">
+      <div class="comp-head">
+        <span id="lbl-components">Componentes de SonoraSync</span>
+        <span id="comp-free-disk">—</span>
+      </div>
+      <div class="comp-list" id="components-list"></div>
+      <div class="comp-storage-bar">
+        <span id="storage-summary-line">Calculando almacenamiento...</span>
+        <button class="btn small" id="btn-clear-caches" type="button">Limpiar caché</button>
+      </div>
+    </section>
+
     <div class="actions" id="actions-row" style="display:none;">
       <button class="btn primary" id="btn-download">Descargar e instalar Motor IA</button>
       <button class="btn" id="btn-local-zip">Instalar desde .zip local</button>
@@ -268,10 +358,16 @@
     </div>
 
     <footer class="meta-footer">
-      <label class="toggle">
-        <input type="checkbox" id="chk-offline" />
-        <span id="lbl-offline">Modo sin conexión (bloquear red)</span>
-      </label>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;">
+        <label class="toggle">
+          <input type="checkbox" id="chk-offline" />
+          <span id="lbl-offline">Modo sin conexión (bloquear red)</span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="chk-keep-zip" />
+          <span id="lbl-keep-zip">Conservar .zip offline</span>
+        </label>
+      </div>
       <span id="lbl-integrity">Verificación SHA-256 nativa</span>
     </footer>
   </main>

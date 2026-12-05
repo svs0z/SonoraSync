@@ -9,7 +9,9 @@ use karaokesync_core::integrity::{lookup_sha256sum, sha256_file_streaming, verif
 use karaokesync_core::manifest::{
     ensure_online, parse_manifest_json, validate_https_download_url, LatestManifest,
 };
-use karaokesync_core::paths::{is_valid_filesystem_path, AppPaths, ENGINE_EXE_NAME};
+use karaokesync_core::paths::{
+    available_disk_space_bytes, dir_size_bytes, is_valid_filesystem_path, AppPaths, ENGINE_EXE_NAME,
+};
 use karaokesync_core::win_process::{ChildJobGuard, CREATE_NO_WINDOW};
 use serde::Serialize;
 use std::fs::{self, File};
@@ -30,6 +32,7 @@ pub struct EngineStatus {
     pub engine_version: Option<String>,
     pub engine_dir: String,
     pub offline_mode: bool,
+    pub keep_offline_zip: bool,
     pub running: bool,
     pub studio_url: Option<String>,
 }
@@ -51,6 +54,33 @@ pub struct UpdateCheckResult {
     pub update_available: bool,
     pub engine_size_bytes: u64,
     pub setup_size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ComponentStatus {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub installed: bool,
+    pub system_detected: bool,
+    pub version: Option<String>,
+    pub required: bool,
+    pub disk_bytes: u64,
+    pub download_size_bytes: Option<u64>,
+    pub capabilities: Vec<String>,
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StorageSummary {
+    pub core_bytes: u64,
+    pub engine_bytes: u64,
+    pub video_tools_bytes: u64,
+    pub downloads_bytes: u64,
+    pub temp_cache_bytes: u64,
+    pub model_caches_bytes: u64,
+    pub free_disk_bytes: Option<u64>,
+    pub components: Vec<ComponentStatus>,
 }
 
 struct RunningEngine {
@@ -97,6 +127,7 @@ impl EngineManager {
             engine_version: cfg.installed_engine_version,
             engine_dir: paths.engine_dir().display().to_string(),
             offline_mode: cfg.offline_mode,
+            keep_offline_zip: cfg.keep_offline_zip,
             running: is_running,
             studio_url,
         }
@@ -106,6 +137,16 @@ impl EngineManager {
         let paths = AppPaths::detect();
         let mut cfg = paths.load_config();
         cfg.offline_mode = offline;
+        paths
+            .save_config(&cfg)
+            .map_err(|e| format!("No se pudo guardar config.json: {e}"))?;
+        Ok(self.status())
+    }
+
+    pub fn set_keep_offline_zip(&self, keep: bool) -> Result<EngineStatus, String> {
+        let paths = AppPaths::detect();
+        let mut cfg = paths.load_config();
+        cfg.keep_offline_zip = keep;
         paths
             .save_config(&cfg)
             .map_err(|e| format!("No se pudo guardar config.json: {e}"))?;
@@ -139,6 +180,23 @@ impl EngineManager {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+
+        let desktop_rs = paths.exe_dir.join("sonorasync-rs.exe");
+        if desktop_rs.is_file() {
+            cmd.env("SONORASYNC_RS", &desktop_rs);
+        }
+        let vt_dir = paths.video_tools_dir();
+        if vt_dir.is_dir() {
+            cmd.env("SONORASYNC_VIDEO_TOOLS_DIR", &vt_dir);
+            let vt_ffmpeg = vt_dir.join("ffmpeg.exe");
+            if vt_ffmpeg.is_file() {
+                cmd.env("KARAOKESYNC_FFMPEG", &vt_ffmpeg);
+            }
+            let vt_ffprobe = vt_dir.join("ffprobe.exe");
+            if vt_ffprobe.is_file() {
+                cmd.env("KARAOKESYNC_FFPROBE", &vt_ffprobe);
+            }
+        }
 
         if let Some(parent) = engine_exe.parent() {
             cmd.current_dir(parent);
@@ -206,6 +264,7 @@ impl EngineManager {
         &self,
         zip_path_str: &str,
         expected_sha256: Option<&str>,
+        allow_unverified: bool,
         app: &AppHandle,
     ) -> Result<EngineStatus, String> {
         if !is_valid_filesystem_path(zip_path_str) {
@@ -219,7 +278,8 @@ impl EngineManager {
         self.stop_engine();
 
         // Si el usuario aporta un hash explícito o hay un SHA256SUMS.txt adyacente,
-        // verificamos integridad antes de extraer nada.
+        // verificamos integridad antes de extraer nada. Si no hay referencia confiable,
+        // exigimos confirmación explícita en lugar de descartar la huella calculada.
         let adjacent_hash = find_adjacent_sha256(zip_path);
         let effective_hash = expected_sha256
             .map(str::trim)
@@ -233,8 +293,22 @@ impl EngineManager {
                 .map_err(|e| format!("Verificación SHA-256 fallida: {e}"))?;
         } else {
             emit_progress(app, "verify", "Calculando huella SHA-256 del paquete...", 0, None, 10.0);
-            let _ = sha256_file_streaming(zip_path)
+            let computed = sha256_file_streaming(zip_path)
                 .map_err(|e| format!("Error leyendo paquete .zip: {e}"))?;
+            if !allow_unverified {
+                return Err(format!(
+                    "UNVERIFIED_LOCAL_ZIP:{computed}|No se encontró SHA256SUMS.txt ni hash esperado. Huella SHA-256 calculada: {computed}. Confirma si confías en este paquete offline."
+                ));
+            }
+            let prefix = &computed[..computed.len().min(12)];
+            emit_progress(
+                app,
+                "verify",
+                &format!("Paquete local sin firma aceptado bajo confirmación (SHA-256: {prefix}...)"),
+                0,
+                None,
+                18.0,
+            );
         }
 
         let paths = AppPaths::detect();
@@ -242,6 +316,10 @@ impl EngineManager {
 
         let mut cfg = paths.load_config();
         cfg.installed_engine_version = Some(karaokesync_core::APP_VERSION.to_string());
+        cfg.installed_components.insert(
+            "ai-engine".to_string(),
+            karaokesync_core::APP_VERSION.to_string(),
+        );
         paths
             .save_config(&cfg)
             .map_err(|e| format!("Motor instalado pero no se pudo guardar config: {e}"))?;
@@ -357,15 +435,359 @@ impl EngineManager {
 
         self.stop_engine();
         extract_engine_zip_atomically(&final_zip, &paths.engine_dir(), app)?;
+        if !cfg.keep_offline_zip {
+            let _ = fs::remove_file(&final_zip);
+        }
 
         let mut updated_cfg = paths.load_config();
-        updated_cfg.installed_engine_version = Some(manifest.engine_version);
+        updated_cfg.installed_engine_version = Some(manifest.engine_version.clone());
+        updated_cfg
+            .installed_components
+            .insert("ai-engine".to_string(), manifest.engine_version);
         paths
             .save_config(&updated_cfg)
             .map_err(|e| format!("Error guardando configuración: {e}"))?;
 
         emit_progress(app, "done", "Motor IA instalado y verificado.", 100, Some(100), 100.0);
         Ok(self.status())
+    }
+
+    pub fn storage_summary(&self) -> StorageSummary {
+        let paths = AppPaths::detect();
+        let cfg = paths.load_config();
+        let resolved_engine = paths.resolve_engine_executable(&cfg);
+        let engine_dir = resolved_engine
+            .as_ref()
+            .and_then(|p| p.parent())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| paths.engine_dir());
+
+        let core_bytes = dir_size_bytes(&paths.exe_dir);
+        let engine_bytes = if resolved_engine.is_some() {
+            dir_size_bytes(&engine_dir)
+        } else {
+            0
+        };
+
+        let vt_dir = paths.video_tools_dir();
+        let vt_ffmpeg = vt_dir.join("ffmpeg.exe");
+        let legacy_ffmpeg = engine_dir.join("_internal").join("ffmpeg").join("ffmpeg.exe");
+        let sys_ffmpeg = detect_system_ffmpeg();
+        let vt_installed = vt_ffmpeg.is_file();
+        let vt_system = !vt_installed && (legacy_ffmpeg.is_file() || sys_ffmpeg.is_some());
+        let video_tools_bytes = if vt_installed { dir_size_bytes(&vt_dir) } else { 0 };
+
+        let downloads_bytes = dir_size_bytes(&paths.downloads_dir());
+        let mut temp_cache_bytes: u64 = 0;
+        if let Some(local_app) = std::env::var_os("LOCALAPPDATA") {
+            temp_cache_bytes = temp_cache_bytes.saturating_add(dir_size_bytes(
+                &PathBuf::from(local_app).join("SonoraSync").join("cache"),
+            ));
+        }
+        for tmp_dir in AppPaths::temp_cache_dirs() {
+            temp_cache_bytes = temp_cache_bytes.saturating_add(dir_size_bytes(&tmp_dir));
+        }
+
+        let mut model_caches_bytes: u64 = 0;
+        for mc_dir in AppPaths::model_cache_dirs() {
+            model_caches_bytes = model_caches_bytes.saturating_add(dir_size_bytes(&mc_dir));
+        }
+
+        let free_disk_bytes = available_disk_space_bytes(&paths.local_data_dir);
+
+        let core_comp = ComponentStatus {
+            id: "core".to_string(),
+            name: "SonoraSync Core".to_string(),
+            description: "Aplicación nativa Tauri + DSP, DTW, waveform, editor y subtítulos .lrc/.srt/.ass".to_string(),
+            installed: true,
+            system_detected: true,
+            version: Some(karaokesync_core::APP_VERSION.to_string()),
+            required: true,
+            disk_bytes: core_bytes,
+            download_size_bytes: Some(5_164_359),
+            capabilities: vec![
+                "studio_ui".to_string(),
+                "dsp_sync".to_string(),
+                "subtitles".to_string(),
+                "lrclib".to_string(),
+            ],
+            path: Some(paths.exe_dir.display().to_string()),
+        };
+
+        let ai_comp = ComponentStatus {
+            id: "ai-engine".to_string(),
+            name: "Motor IA (Transcripción, Alineación & Demucs)".to_string(),
+            description: "Motor local con Silero VAD ONNX, Whisper/stable-ts + DTW Rust y separación vocal Demucs".to_string(),
+            installed: resolved_engine.is_some(),
+            system_detected: resolved_engine.is_some(),
+            version: cfg
+                .installed_components
+                .get("ai-engine")
+                .cloned()
+                .or_else(|| cfg.installed_engine_version.clone()),
+            required: false,
+            disk_bytes: engine_bytes,
+            download_size_bytes: None,
+            capabilities: vec![
+                "ai_alignment".to_string(),
+                "silero_vad".to_string(),
+                "vocal_separation".to_string(),
+            ],
+            path: resolved_engine.map(|p| p.display().to_string()),
+        };
+
+        let vt_path = if vt_installed {
+            Some(vt_dir.display().to_string())
+        } else if legacy_ffmpeg.is_file() {
+            Some(legacy_ffmpeg.display().to_string())
+        } else {
+            sys_ffmpeg.map(|p| p.display().to_string())
+        };
+        let video_comp = ComponentStatus {
+            id: "video-tools".to_string(),
+            name: "Video Studio Pack (FFmpeg)".to_string(),
+            description: "Codificación MP4 karaoke (16:9, 9:16, 1:1, 4:5), extracción de audio y vídeo".to_string(),
+            installed: vt_installed,
+            system_detected: vt_system,
+            version: cfg.installed_components.get("video-tools").cloned(),
+            required: false,
+            disk_bytes: video_tools_bytes,
+            download_size_bytes: None,
+            capabilities: vec!["mp4_export".to_string(), "video_decode".to_string()],
+            path: vt_path,
+        };
+
+        StorageSummary {
+            core_bytes,
+            engine_bytes,
+            video_tools_bytes,
+            downloads_bytes,
+            temp_cache_bytes,
+            model_caches_bytes,
+            free_disk_bytes,
+            components: vec![core_comp, ai_comp, video_comp],
+        }
+    }
+
+    pub fn install_component(
+        &self,
+        component_id: &str,
+        manifest_url_override: Option<&str>,
+        app: &AppHandle,
+    ) -> Result<StorageSummary, String> {
+        let cid = component_id.trim().to_ascii_lowercase();
+        if cid == "ai-engine" {
+            self.download_and_install_engine(manifest_url_override, app)?;
+            return Ok(self.storage_summary());
+        }
+        if cid == "core" {
+            return Err("SonoraSync Core ya está instalado como aplicación base.".to_string());
+        }
+
+        let paths = AppPaths::detect();
+        let dest_dir = paths.component_dir(&cid)?;
+        let cfg = paths.load_config();
+        ensure_online(cfg.offline_mode).map_err(|e| e.to_string())?;
+
+        emit_progress(
+            app,
+            "manifest",
+            &format!("Consultando manifiesto para '{cid}'..."),
+            0,
+            None,
+            2.0,
+        );
+        let manifest = fetch_verified_manifest(manifest_url_override)?;
+        let spec = manifest
+            .components
+            .iter()
+            .find(|c| c.id.eq_ignore_ascii_case(&cid))
+            .ok_or_else(|| {
+                format!(
+                    "El manifiesto v{} no incluye el paquete modular '{cid}'.",
+                    manifest.version
+                )
+            })?
+            .clone();
+
+        validate_https_download_url(&spec.url).map_err(|e| e.to_string())?;
+
+        let min_needed = spec
+            .min_disk_space
+            .max(spec.size_bytes.saturating_add(spec.installed_size_bytes));
+        if min_needed > 0 {
+            if let Some(free) = available_disk_space_bytes(&dest_dir) {
+                if free < min_needed {
+                    return Err(format!(
+                        "Espacio insuficiente en disco para '{cid}': se requieren ~{} MB libres y solo hay {} MB disponibles.",
+                        min_needed / (1024 * 1024),
+                        free / (1024 * 1024)
+                    ));
+                }
+            }
+        }
+
+        let dl_dir = paths.downloads_dir();
+        fs::create_dir_all(&dl_dir).map_err(|e| format!("No se pudo crear {dl_dir:?}: {e}"))?;
+        let filename = format!("component_{cid}_{}.zip", spec.version);
+        let part_zip = dl_dir.join(format!("{filename}.part"));
+        let final_zip = dl_dir.join(&filename);
+
+        let dl_started = Instant::now();
+        let last_ui = Mutex::new(Instant::now() - Duration::from_secs(1));
+        download_https_fast(&spec.url, &part_zip, cfg.offline_mode, |dl, tot| {
+            let mut should_emit = tot.is_some_and(|t| dl >= t);
+            if !should_emit {
+                if let Ok(mut prev) = last_ui.try_lock() {
+                    if prev.elapsed() >= Duration::from_millis(120) {
+                        *prev = Instant::now();
+                        should_emit = true;
+                    }
+                }
+            }
+            if !should_emit {
+                return;
+            }
+            let pct = match tot {
+                Some(t) if t > 0 => ((dl as f64 / t as f64) * 75.0).min(75.0),
+                _ => 25.0,
+            };
+            let mb = dl as f64 / (1024.0 * 1024.0);
+            let speed = mb / dl_started.elapsed().as_secs_f64().max(0.25);
+            let msg = match tot {
+                Some(t) if t > 0 => format!(
+                    "Descargando '{cid}': {mb:.1} / {:.1} MB · {speed:.1} MB/s",
+                    t as f64 / (1024.0 * 1024.0)
+                ),
+                _ => format!("Descargando '{cid}': {mb:.1} MB"),
+            };
+            emit_progress(app, "download", &msg, dl, tot, pct);
+        })
+        .map_err(|e| {
+            let _ = fs::remove_file(&part_zip);
+            format!("Error descargando '{cid}': {e}")
+        })?;
+
+        emit_progress(
+            app,
+            "verify",
+            &format!("Verificando SHA-256 de '{cid}'..."),
+            78,
+            Some(100),
+            78.0,
+        );
+        if let Err(err) = verify_file_sha256(&part_zip, &spec.sha256) {
+            let _ = fs::remove_file(&part_zip);
+            return Err(format!("Paquete '{cid}' rechazado por integridad ({err})"));
+        }
+
+        let _ = fs::remove_file(&final_zip);
+        fs::rename(&part_zip, &final_zip)
+            .map_err(|e| format!("Error moviendo paquete descargado: {e}"))?;
+
+        let required_marker = if cid == "video-tools" {
+            Some("ffmpeg.exe")
+        } else {
+            None
+        };
+        extract_zip_to_dir_atomically(
+            &final_zip,
+            &dest_dir,
+            required_marker,
+            &format!("Instalando {cid}"),
+            app,
+        )?;
+        if !cfg.keep_offline_zip {
+            let _ = fs::remove_file(&final_zip);
+        }
+
+        let mut updated_cfg = paths.load_config();
+        updated_cfg.installed_components.insert(cid.clone(), spec.version);
+        paths
+            .save_config(&updated_cfg)
+            .map_err(|e| format!("Error guardando configuración: {e}"))?;
+
+        emit_progress(
+            app,
+            "done",
+            &format!("Componente '{cid}' instalado y verificado."),
+            100,
+            Some(100),
+            100.0,
+        );
+        Ok(self.storage_summary())
+    }
+
+    pub fn remove_component(&self, component_id: &str) -> Result<StorageSummary, String> {
+        let cid = component_id.trim().to_ascii_lowercase();
+        if cid == "core" {
+            return Err("SonoraSync Core no se puede desinstalar desde aquí.".to_string());
+        }
+        let paths = AppPaths::detect();
+        if cid == "ai-engine" {
+            self.stop_engine();
+            if paths.engine_dir().exists() {
+                fs::remove_dir_all(paths.engine_dir())
+                    .map_err(|e| format!("No se pudo desinstalar el motor IA: {e}"))?;
+            }
+            let mut cfg = paths.load_config();
+            cfg.installed_engine_version = None;
+            cfg.installed_components.remove("ai-engine");
+            let _ = paths.save_config(&cfg);
+            return Ok(self.storage_summary());
+        }
+
+        self.stop_engine();
+        let target_dir = paths.component_dir(&cid)?;
+        if target_dir.exists() {
+            fs::remove_dir_all(&target_dir)
+                .map_err(|e| format!("No se pudo desinstalar '{cid}': {e}"))?;
+        }
+        let mut cfg = paths.load_config();
+        cfg.installed_components.remove(&cid);
+        let _ = paths.save_config(&cfg);
+        Ok(self.storage_summary())
+    }
+
+    pub fn clear_caches(&self, include_models: bool) -> Result<StorageSummary, String> {
+        let paths = AppPaths::detect();
+        let cfg = paths.load_config();
+
+        if let Some(local_app) = std::env::var_os("LOCALAPPDATA") {
+            let cache_dir = PathBuf::from(local_app).join("SonoraSync").join("cache");
+            if cache_dir.is_dir() {
+                let _ = fs::remove_dir_all(&cache_dir);
+            }
+        }
+        for tmp_cache in AppPaths::temp_cache_dirs() {
+            if tmp_cache.is_dir() {
+                let _ = fs::remove_dir_all(&tmp_cache);
+            }
+        }
+
+        let dl_dir = paths.downloads_dir();
+        if dl_dir.is_dir() {
+            if !cfg.keep_offline_zip {
+                let _ = fs::remove_dir_all(&dl_dir);
+            } else if let Ok(entries) = fs::read_dir(&dl_dir) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.extension().and_then(|e| e.to_str()) == Some("part") {
+                        let _ = fs::remove_file(&p);
+                    }
+                }
+            }
+        }
+
+        if include_models {
+            for mc_dir in AppPaths::model_cache_dirs() {
+                if mc_dir.is_dir() {
+                    let _ = fs::remove_dir_all(&mc_dir);
+                }
+            }
+        }
+
+        Ok(self.storage_summary())
     }
 
     pub fn load_saved_prefs() -> serde_json::Value {
@@ -379,7 +801,7 @@ impl EngineManager {
         serde_json::json!({ "theme": "violet", "lang": "es" })
     }
 
-    pub fn reset_app(&self, mode: &str) -> Result<serde_json::Value, String> {
+    pub fn reset_app(&self, mode: &str, keep_offline_zip: bool) -> Result<serde_json::Value, String> {
         let clean_mode = if mode.eq_ignore_ascii_case("full") {
             "full"
         } else {
@@ -405,9 +827,36 @@ impl EngineManager {
             }
         }
 
-        if clean_mode == "full" && paths.engine_dir().exists() {
-            fs::remove_dir_all(paths.engine_dir())
-                .map_err(|e| format!("No se pudo eliminar el motor IA: {e}"))?;
+        // Limpia cachés temporales del motor (stems/resultados).
+        for tmp_cache in AppPaths::temp_cache_dirs() {
+            if tmp_cache.is_dir() {
+                let _ = fs::remove_dir_all(&tmp_cache);
+            }
+        }
+
+        // Limpia descargas temporales (.part) y paquetes ZIP salvo que se indique conservarlos.
+        let dl_dir = paths.downloads_dir();
+        if dl_dir.is_dir() {
+            if !keep_offline_zip {
+                let _ = fs::remove_dir_all(&dl_dir);
+            } else if let Ok(entries) = fs::read_dir(&dl_dir) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.extension().and_then(|e| e.to_str()) == Some("part") {
+                        let _ = fs::remove_file(&p);
+                    }
+                }
+            }
+        }
+
+        if clean_mode == "full" {
+            if paths.engine_dir().exists() {
+                fs::remove_dir_all(paths.engine_dir())
+                    .map_err(|e| format!("No se pudo eliminar el motor IA: {e}"))?;
+            }
+            let mut cfg = paths.load_config();
+            cfg.installed_engine_version = None;
+            let _ = paths.save_config(&cfg);
         }
 
         Ok(serde_json::json!({ "ok": true, "mode": clean_mode }))
@@ -525,29 +974,96 @@ fn find_adjacent_sha256(zip_path: &Path) -> Option<String> {
     lookup_sha256sum(&contents, filename)
 }
 
+struct StagingDirGuard {
+    path: PathBuf,
+    armed: bool,
+}
+
+impl StagingDirGuard {
+    fn new(path: PathBuf) -> Self {
+        Self { path, armed: true }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for StagingDirGuard {
+    fn drop(&mut self) {
+        if self.armed && self.path.exists() {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
+fn detect_system_ffmpeg() -> Option<PathBuf> {
+    if let Some(over) = std::env::var_os("KARAOKESYNC_FFMPEG") {
+        let p = PathBuf::from(over);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let cand = dir.join("ffmpeg.exe");
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    for common in [r"C:\ffmpeg\bin\ffmpeg.exe", r"C:\Program Files\ffmpeg\bin\ffmpeg.exe"] {
+        let cand = PathBuf::from(common);
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    None
+}
+
 fn extract_engine_zip_atomically(
     zip_path: &Path,
     dest_engine_dir: &Path,
     app: &AppHandle,
 ) -> Result<(), String> {
-    let parent = dest_engine_dir
+    extract_zip_to_dir_atomically(
+        zip_path,
+        dest_engine_dir,
+        Some(ENGINE_EXE_NAME),
+        "Instalando motor IA",
+        app,
+    )
+}
+
+fn extract_zip_to_dir_atomically(
+    zip_path: &Path,
+    dest_dir: &Path,
+    required_file: Option<&str>,
+    phase_label: &str,
+    app: &AppHandle,
+) -> Result<(), String> {
+    let parent = dest_dir
         .parent()
-        .ok_or_else(|| "Ruta de motor inválida".to_string())?;
+        .ok_or_else(|| "Ruta de destino inválida".to_string())?;
     fs::create_dir_all(parent).map_err(|e| format!("No se pudo crear {parent:?}: {e}"))?;
 
-    let staging_dir = parent.join("engine_staging");
-    let backup_dir = parent.join("engine_backup");
+    let stem = dest_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("component");
+    let staging_dir = parent.join(format!("{stem}_staging"));
+    let backup_dir = parent.join(format!("{stem}_backup"));
     let _ = fs::remove_dir_all(&staging_dir);
     let _ = fs::remove_dir_all(&backup_dir);
     fs::create_dir_all(&staging_dir)
         .map_err(|e| format!("No se pudo crear staging dir: {e}"))?;
+    let mut staging_guard = StagingDirGuard::new(staging_dir.clone());
 
     let file = File::open(zip_path).map_err(|e| format!("Error abriendo zip: {e}"))?;
     let mut archive = ZipArchive::new(file).map_err(|e| format!("ZIP inválido: {e}"))?;
 
-    // Soporta tanto zip cuya raíz sea directamente KaraokeSyncEngine.exe como zip
-    // con carpeta contenedora única (p.ej. `KaraokeSyncEngine/KaraokeSyncEngine.exe`).
-    let common_prefix = detect_common_root_prefix(&mut archive);
+    // Soporta zip plano o con carpeta contenedora única si tiene un marcador requerido.
+    let common_prefix = required_file.and_then(|marker| detect_common_root_prefix(&mut archive, marker));
 
     let mut files_to_extract: Vec<(usize, PathBuf)> = Vec::with_capacity(archive.len());
     for idx in 0..archive.len() {
@@ -622,7 +1138,7 @@ fn extract_engine_zip_atomically(
                         emit_progress(
                             app,
                             "extract",
-                            &format!("Instalando motor IA ({done_now}/{total_files})..."),
+                            &format!("{phase_label} ({done_now}/{total_files})..."),
                             done_now as u64,
                             Some(total_files as u64),
                             pct,
@@ -643,28 +1159,30 @@ fn extract_engine_zip_atomically(
     });
     extract_res?;
 
-    if !staging_dir.join(ENGINE_EXE_NAME).is_file() {
-        let _ = fs::remove_dir_all(&staging_dir);
-        return Err(format!(
-            "El paquete no contiene {ENGINE_EXE_NAME} en la raíz esperada."
-        ));
+    if let Some(marker) = required_file {
+        if !staging_dir.join(marker).is_file() {
+            return Err(format!(
+                "El paquete no contiene {marker} en la raíz esperada."
+            ));
+        }
     }
 
-    if dest_engine_dir.exists() {
-        fs::rename(dest_engine_dir, &backup_dir)
+    if dest_dir.exists() {
+        fs::rename(dest_dir, &backup_dir)
             .map_err(|e| format!("Cierra cualquier instancia previa antes de actualizar: {e}"))?;
     }
-    if let Err(err) = fs::rename(&staging_dir, dest_engine_dir) {
+    if let Err(err) = fs::rename(&staging_dir, dest_dir) {
         if backup_dir.exists() {
-            let _ = fs::rename(&backup_dir, dest_engine_dir);
+            let _ = fs::rename(&backup_dir, dest_dir);
         }
-        return Err(format!("Error finalizando instalación del motor: {err}"));
+        return Err(format!("Error finalizando instalación del paquete: {err}"));
     }
+    staging_guard.disarm();
     let _ = fs::remove_dir_all(&backup_dir);
     Ok(())
 }
 
-fn detect_common_root_prefix(archive: &mut ZipArchive<File>) -> Option<PathBuf> {
+fn detect_common_root_prefix(archive: &mut ZipArchive<File>, marker_name: &str) -> Option<PathBuf> {
     let mut exe_rel: Option<PathBuf> = None;
     for i in 0..archive.len() {
         let Ok(entry) = archive.by_index(i) else {
@@ -673,7 +1191,7 @@ fn detect_common_root_prefix(archive: &mut ZipArchive<File>) -> Option<PathBuf> 
         let Some(p) = entry.enclosed_name() else {
             continue;
         };
-        if p.file_name().and_then(|n| n.to_str()) == Some(ENGINE_EXE_NAME) {
+        if p.file_name().and_then(|n| n.to_str()) == Some(marker_name) {
             exe_rel = Some(p);
             break;
         }

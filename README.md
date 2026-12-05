@@ -3,8 +3,8 @@
 🌐 **English** | [Español](README.es.md) | [User Guide (EN)](USER_GUIDE.md) | [Guía de uso (ES)](GUIA_DE_USO.md)
 
 <p align="center">
-  <a href="https://github.com/svs0z/SonoraSync/releases/download/v2.1.0/SonoraSync_Setup_2.1.0-win64.exe">
-    <img src="https://img.shields.io/badge/Download_for_Windows-4.9_MB_Setup-2f6f4f?style=for-the-badge" alt="Download SonoraSync for Windows">
+  <a href="https://github.com/svs0z/SonoraSync/releases/download/v3.0.0/SonoraSync_Setup_3.0.0-win64.exe">
+    <img src="https://img.shields.io/badge/Download_for_Windows-5.0_MB_Setup-18C995?style=for-the-badge" alt="Download SonoraSync for Windows">
   </a>
 </p>
 
@@ -14,27 +14,26 @@
 
 > [!WARNING]
 > **Want the ready-to-run Windows installer? Use the download button above.**
-> The installer (`~4.9 MB`) sets up the native **Rust + Tauri v2** desktop shell (`SonoraSync.exe`) and downloads/verifies the lighter local AI Engine (`~309 MB`) automatically via **6-connection parallel WinHTTP + 4-thread ZIP extraction + SHA-256** on first run.
-> [**Releases**](https://github.com/svs0z/SonoraSync/releases/latest) also provides the offline engine archive.
+> The installer (`~5.0 MB`) sets up the native **Rust + Tauri v2** desktop shell (`SonoraSync.exe`) and downloads/verifies the modular AI Engine (**`185 MB` ZIP**) and optional **Video Tools (`77 MB` ZIP)** automatically via **6-connection parallel WinHTTP + 4-thread ZIP extraction + SHA-256** on first run.
+> [**Releases**](https://github.com/svs0z/SonoraSync/releases/latest) also provides the offline archives.
 
-## What's New in SonoraSync 2.1.0
+## What's New in SonoraSync 3.0.0
 
-SonoraSync v2.1.0 pushes the hybrid **Rust + Tauri v2** architecture further for speed, size, persistence, and TikTok/Reels visual polish:
+SonoraSync v3.0.0 delivers a **modular Rust + Tauri v2 architecture, Graphite 3.0 visual overhaul, and 40% smaller Engine download**:
 
-- **Native Rust DTW (`sonorasync_native.dll`) & Lighter Engine (~309 MB ZIP)**: Whisper/AI DTW matrix alignment now runs natively in compiled Rust, letting the engine shed `numba`, `llvmlite`, `scipy`, and duplicate Torch binaries (~74 MB smaller download).
-- **6-Connection Parallel WinHTTP Downloader & 4-Thread ZIP Extractor**: First-run engine downloads use HTTP `Range` requests with live `MB/s` and ETA telemetry plus parallel ZIP extraction for dramatically faster setup.
-- **11 Pro Kinetic Animations & Independent TikTok Halo (`glow_color`)**: Adds `word_pop`, `blur_focus`, `wave_float`, `karaoke_pill`, and `glitch_rgb` on top of the 6 core effects, with an independent `KaraokeGlow` ASS layer and color wheel decoupled from the UI theme.
-- **Clean Intro Video Preview & Centered Solo Countdowns**: Intro frames stay free of frozen early lyrics before vocals enter, and `● ● ●` countdown dots render solo and centered on the exact subtitle track.
-- **5-Tab Library, Saved Preferences & In-App Maintenance**: Zero-dead-space layout with persistent theme/language/studio preferences, a dedicated **`5 Library`** registry of synced songs and exports, and built-in update & explicit-confirmation reset controls.
+- **Modular Components (`ManifestV2`) & 185 MB Engine ZIP**: Splits optional `video-tools` (`FFmpeg + FFprobe`, `77 MB` ZIP) out of `ai-engine` (`185 MB` ZIP, shedding PyAV, `sphn`, `hf_xet`, Tcl/Tk, unused Silero weights, and duplicate binaries), cleans up downloaded ZIPs automatically (`~309 MB` saved), verifies Windows free disk space, and adds a live **Components & Storage** manager + cache cleaner.
+- **Graphite 3.0 Unified UI (Dark & Light Modes)**: Consistent Graphite design tokens (`#111318` / `#1C222B` / `#18C995` / `#42CFE0`) across both Desktop Launcher and Studio, Dark/Light switcher, zero dead space, persistent preferences, and enriched **`5 Library`** cards with cover art & timestamps.
+- **Interactive Timeline Zoom & 3-Zone Editor**: Timeline adds horizontal zoom (`1x–12x`), mouse pan, auto-follow toggle, and amber low-confidence markers; Editor gains `Shift`-checkbox multi-line batch shifts and a right **Line Inspector** with clickable word chips.
+- **Native Rust DTW (`sonorasync_native.dll`), 11 Kinetic Anims & Pro Video Studio**: 6-stream WinHTTP downloader, independent `glow_color`, clean video intros + solo centered `● ● ●` countdowns, spinning CD jewel-case with centering guides, 21 fonts (including `Brat`), and 6 aspect ratios.
 
 ## Hybrid Architecture & Languages
 
-| Component | Stack | Role in SonoraSync 2.1.0 |
+| Component | Stack | Role in SonoraSync 3.0.0 |
 |---|---|---|
-| **Desktop Shell (`crates/karaokesync-desktop`)** | **Rust · Tauri v2 · HTML/CSS/JS** | Native Windows UI container, 6x parallel WinHTTP downloader, 4-thread ZIP extractor, SHA-256 |
+| **Desktop Shell (`crates/karaokesync-desktop`)** | **Rust · Tauri v2 · HTML/CSS/JS** | Native Windows UI container, `ManifestV2` component manager, 6x WinHTTP downloader, 4-thread ZIP extractor, SHA-256 |
 | **Native Core, CDylib & CLI (`crates/karaokesync-core`, `karaokesync-native`, `karaokesync-cli`)** | **Rust** | Native Whisper DTW (`sonorasync_native.dll`), DSP vocal energy sync, waveform extractor, ASS builder, jewel-case CD composer |
-| **Windows Installer (`installer/karaokesync.iss`)** | **Inno Setup 6** | Lightweight 4.9 MB installer with clean shortcuts and uninstaller |
-| **Local AI Engine & Validator (`SonoraSyncEngine`, `tools/`)** | **Python · PyTorch · Demucs · Silero VAD · FFmpeg** | On-demand local AI vocal separation/alignment bundle + open offline validator |
+| **Windows Installer (`installer/karaokesync.iss`)** | **Inno Setup 6** | Lightweight 5.0 MB installer with clean shortcuts and uninstaller |
+| **Modular AI Engine & Video Tools (`SonoraSyncEngine`, `video-tools`, `tools/`)** | **Python · PyTorch · Demucs · Silero VAD · FFmpeg** | Modular 185 MB AI bundle + optional 77 MB FFmpeg/FFprobe pack + open offline validator |
 
 **SonoraSync tells you exactly when someone sings and what they sing.**
 
@@ -104,14 +103,14 @@ python tools/validate_subtitles.py song.lrc song.srt song.ass
 ## Requirements
 
 - Windows 10 or 11, 64-bit.
-- About 1.4 GB of disk space after extraction.
-- Internet only the first time, to download models. Afterwards it works offline.
+- ~535 MB base app (`SonoraSync` 13 MB + modular AI Engine 518 MB) + ~211 MB optional Video Tools + ~1.5–2.1 GB cached AI weights on demand.
+- Internet only the first time, to download components and models. Afterwards it works offline.
 - No Python, ffmpeg or administrator permissions required for `SonoraSync.exe`.
 
 ## Installation
 
-1. Download **`SonoraSync_Setup_2.1.0-win64.exe`** (~4.9 MB) from Releases and run it.
-2. On first launch, let SonoraSync download the SHA-256 verified slim AI Engine (~309 MB) or pick `SonoraSync_Engine_2.1.0-win64.zip` offline.
+1. Download **`SonoraSync_Setup_3.0.0-win64.exe`** (~5.0 MB) from Releases and run it.
+2. On first launch, let SonoraSync download the SHA-256 verified modular AI Engine (**`185 MB` ZIP**) and optional **`video-tools` (`77 MB` ZIP)** or pick `SonoraSync_Engine_3.0.0-win64.zip` offline.
 3. Load a song or video and enjoy SonoraSync Studio.
 
 The first song takes a few minutes (models download and Demucs runs). Repeating

@@ -42,7 +42,7 @@ SonoraSync listens to a song and tells you:
 | | |
 |---|---|
 | **System** | Windows 10 or 11 (also works on Linux and macOS, see `README.md`) |
-| **Disk space** | About 4 GB with everything installed (PyTorch and Demucs are large) |
+| **Disk space** | ~535 MB base (`SonoraSync` 13 MB + modular AI Engine 518 MB) + ~211 MB optional Video Tools + ~1.5–2.1 GB cached AI weights when used |
 | **Internet** | Only the first time, to download models. Afterwards it works offline |
 | **Graphics card** | Not required. CPU works; an NVIDIA GPU is much faster |
 | **Knowledge** | None. Commands are copied and pasted |
@@ -59,9 +59,9 @@ denied”* even though installation went well. If that happens:
 
 ## 2. Installing on Windows
 
-1. Download **`SonoraSync_Setup_2.1.0-win64.exe`** (~4.9 MB) from the *Releases* page.
+1. Download **`SonoraSync_Setup_3.0.0-win64.exe`** (~5.0 MB) from the *Releases* page.
 2. Run the installer, accept the license terms, and install SonoraSync (no administrator privileges required).
-3. On first launch, let **SonoraSync** download the SHA-256 verified slim local AI Engine (~309 MB via 6-stream parallel WinHTTP) once, or select `SonoraSync_Engine_2.1.0-win64.zip` offline.
+3. On first launch, let **SonoraSync** download the SHA-256 verified modular local AI Engine (**`185 MB` ZIP** via 6-stream parallel WinHTTP) and optional **Video Tools (`77 MB` ZIP)** on demand, or select `SonoraSync_Engine_3.0.0-win64.zip` offline.
 
 No Python, ffmpeg or separate tools are required: everything runs inside the native Rust + Tauri shell.
 

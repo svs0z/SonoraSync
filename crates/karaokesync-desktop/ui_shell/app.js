@@ -15,6 +15,15 @@ const I18N = {
     btnLaunch: "Abrir Studio",
     btnUpdates: "Buscar actualizaciones",
     offline: "Modo sin conexión (bloquear red)",
+    keepZip: "Conservar .zip offline",
+    componentsTitle: "Componentes de SonoraSync",
+    clearCaches: "Limpiar caché",
+    compInstalled: "Instalado",
+    compSystem: "Sistema",
+    compOptional: "Opcional",
+    compInstall: "Instalar",
+    compRemove: "Desinstalar",
+    freeDisk: "{free} libres",
     integrity: "Verificación SHA-256 nativa",
     pickZipTitle: "Selecciona el paquete SonoraSync_Engine_*.zip",
     checkingUpdates: "Consultando versión más reciente...",
@@ -37,6 +46,15 @@ const I18N = {
     btnLaunch: "Launch Studio",
     btnUpdates: "Check updates",
     offline: "Offline mode (block network)",
+    keepZip: "Keep offline .zip",
+    componentsTitle: "SonoraSync Components",
+    clearCaches: "Clear cache",
+    compInstalled: "Installed",
+    compSystem: "System",
+    compOptional: "Optional",
+    compInstall: "Install",
+    compRemove: "Remove",
+    freeDisk: "{free} free",
     integrity: "Native SHA-256 verification",
     pickZipTitle: "Select SonoraSync_Engine_*.zip bundle",
     checkingUpdates: "Checking latest release...",
@@ -59,6 +77,15 @@ const I18N = {
     btnLaunch: "Abrir Studio",
     btnUpdates: "Procurar atualizações",
     offline: "Modo offline (bloquear rede)",
+    keepZip: "Manter .zip offline",
+    componentsTitle: "Componentes do SonoraSync",
+    clearCaches: "Limpar cache",
+    compInstalled: "Instalado",
+    compSystem: "Sistema",
+    compOptional: "Opcional",
+    compInstall: "Instalar",
+    compRemove: "Remover",
+    freeDisk: "{free} livres",
     integrity: "Verificação SHA-256 nativa",
     pickZipTitle: "Seleciona o pacote SonoraSync_Engine_*.zip",
     checkingUpdates: "A consultar a versão mais recente...",
@@ -81,6 +108,15 @@ const I18N = {
     btnLaunch: "Ouvrir Studio",
     btnUpdates: "Vérifier les mises à jour",
     offline: "Mode hors ligne (bloquer réseau)",
+    keepZip: "Garder le .zip hors ligne",
+    componentsTitle: "Composants de SonoraSync",
+    clearCaches: "Vider le cache",
+    compInstalled: "Installé",
+    compSystem: "Système",
+    compOptional: "Optionnel",
+    compInstall: "Installer",
+    compRemove: "Supprimer",
+    freeDisk: "{free} libres",
     integrity: "Vérification SHA-256 native",
     pickZipTitle: "Sélectionner SonoraSync_Engine_*.zip",
     checkingUpdates: "Vérification de la dernière version...",
@@ -109,10 +145,106 @@ function applyI18nStatic() {
   $("btn-launch").textContent = tr("btnLaunch");
   $("btn-updates").textContent = tr("btnUpdates");
   $("lbl-offline").textContent = tr("offline");
+  if ($("lbl-keep-zip")) $("lbl-keep-zip").textContent = tr("keepZip");
+  if ($("lbl-components")) $("lbl-components").textContent = tr("componentsTitle");
+  if ($("btn-clear-caches")) $("btn-clear-caches").textContent = tr("clearCaches");
   $("lbl-integrity").textContent = tr("integrity");
   document.querySelectorAll(".lang-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.lang === lang);
   });
+}
+
+function fmtBytes(bytes) {
+  const b = Number(bytes || 0);
+  if (b <= 0) return "0 MB";
+  if (b >= 1024 * 1024 * 1024) return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function escapeHtml(s) {
+  return String(s || "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+async function renderComponentsPanel() {
+  const listEl = $("components-list");
+  if (!listEl) return;
+  try {
+    const sum = await tauriInvoke("get_components_status");
+    if (!sum || !Array.isArray(sum.components)) return;
+    if ($("comp-free-disk") && sum.free_disk_bytes != null) {
+      $("comp-free-disk").textContent = tr("freeDisk", { free: fmtBytes(sum.free_disk_bytes) });
+    }
+    if ($("storage-summary-line")) {
+      $("storage-summary-line").textContent =
+        `Temp: ${fmtBytes(sum.temp_cache_bytes)} · Modelos: ${fmtBytes(sum.model_caches_bytes)} · Descargas: ${fmtBytes(sum.downloads_bytes)}`;
+    }
+    listEl.innerHTML = sum.components.map((c) => {
+      const badgeCls = c.installed ? "ok" : (c.system_detected ? "sys" : "");
+      const badgeTxt = c.installed ? tr("compInstalled") : (c.system_detected ? tr("compSystem") : tr("compOptional"));
+      const sizeTxt = c.disk_bytes > 0 ? ` · ${fmtBytes(c.disk_bytes)}` : "";
+      const verTxt = c.version ? ` v${escapeHtml(c.version)}` : "";
+      let actionHtml = "";
+      if (!c.required) {
+        if (c.installed) {
+          actionHtml = `<button class="btn small" type="button" data-comp-remove="${escapeHtml(c.id)}">${escapeHtml(tr("compRemove"))}</button>`;
+        } else {
+          actionHtml = `<button class="btn small primary" type="button" data-comp-install="${escapeHtml(c.id)}">${escapeHtml(tr("compInstall"))}</button>`;
+        }
+      }
+      return `<div class="comp-row">
+        <div class="comp-info">
+          <div class="comp-name">
+            <span>${escapeHtml(c.name)}</span>
+            <span class="comp-tag ${badgeCls}">${escapeHtml(badgeTxt)}${verTxt}${sizeTxt}</span>
+          </div>
+          <div class="comp-desc">${escapeHtml(c.description)}</div>
+        </div>
+        ${actionHtml}
+      </div>`;
+    }).join("");
+
+    listEl.querySelectorAll("[data-comp-install]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const cid = btn.getAttribute("data-comp-install");
+        if (!cid) return;
+        setError("");
+        setBusy(true);
+        showProgress(5, `${tr("compInstall")}: ${cid}...`);
+        try {
+          await tauriInvoke("install_component", { componentId: cid, manifestUrl: null });
+          hideProgress();
+          await refreshStatus(false);
+        } catch (err) {
+          hideProgress();
+          setError(String(err));
+        } finally {
+          setBusy(false);
+        }
+      });
+    });
+
+    listEl.querySelectorAll("[data-comp-remove]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const cid = btn.getAttribute("data-comp-remove");
+        if (!cid) return;
+        if (!window.confirm(`¿Desinstalar el componente '${cid}'? Podrás volver a descargarlo cuando quieras.`)) return;
+        setError("");
+        setBusy(true);
+        try {
+          await tauriInvoke("remove_component", { componentId: cid });
+          await refreshStatus(false);
+        } catch (err) {
+          setError(String(err));
+        } finally {
+          setBusy(false);
+        }
+      });
+    });
+  } catch (_) {}
 }
 
 function setError(msg) {
@@ -175,8 +307,10 @@ async function refreshStatus(autoLaunch) {
     const st = await tauriInvoke("get_engine_status");
     $("version-pill").textContent = `v${st.app_version}`;
     $("chk-offline").checked = Boolean(st.offline_mode);
+    if ($("chk-keep-zip")) $("chk-keep-zip").checked = Boolean(st.keep_offline_zip);
     $("btn-download").disabled = Boolean(st.offline_mode);
     $("engine-path").textContent = st.engine_path || st.engine_dir;
+    await renderComponentsPanel();
 
     if (st.engine_installed) {
       $("status-dot").className = "dot";
@@ -209,6 +343,10 @@ function applyShellTheme() {
     if (!raw) return;
     const cfg = JSON.parse(raw);
     if (!cfg) return;
+    document.documentElement.setAttribute(
+      "data-appearance",
+      cfg.appearance === "light" ? "light" : "dark"
+    );
     let prim = String(cfg.primary || "");
     let acc = String(cfg.accent || "");
     if (cfg.preset === "violet" || acc.toLowerCase() === "#06d6a0") {
@@ -264,7 +402,31 @@ document.addEventListener("DOMContentLoaded", async () => {
       const zipPath = Array.isArray(selected) ? selected[0] : selected;
       setBusy(true);
       showProgress(5, "ZIP...");
-      await tauriInvoke("install_engine_zip", { zipPath, expectedSha256: null });
+      try {
+        await tauriInvoke("install_engine_zip", {
+          zipPath,
+          expectedSha256: null,
+          allowUnverified: false,
+        });
+      } catch (innerErr) {
+        const msg = String(innerErr);
+        const prefix = "UNVERIFIED_LOCAL_ZIP:";
+        if (msg.startsWith(prefix)) {
+          const rest = msg.slice(prefix.length);
+          const sep = rest.indexOf("|");
+          const humanMsg = sep >= 0 ? rest.slice(sep + 1) : rest;
+          if (!window.confirm(humanMsg)) {
+            throw new Error("Instalación cancelada: el paquete .zip no pudo verificarse.");
+          }
+          await tauriInvoke("install_engine_zip", {
+            zipPath,
+            expectedSha256: null,
+            allowUnverified: true,
+          });
+        } else {
+          throw innerErr;
+        }
+      }
       await launchStudio();
     } catch (err) {
       hideProgress();
@@ -348,6 +510,34 @@ document.addEventListener("DOMContentLoaded", async () => {
       setError(String(err));
     }
   });
+
+  if ($("chk-keep-zip")) {
+    $("chk-keep-zip").addEventListener("change", async (e) => {
+      setError("");
+      try {
+        await tauriInvoke("set_keep_offline_zip", { keep: e.target.checked });
+      } catch (err) {
+        setError(String(err));
+      }
+    });
+  }
+
+  if ($("btn-clear-caches")) {
+    $("btn-clear-caches").addEventListener("click", async () => {
+      const incModels = window.confirm("¿Limpiar caché temporal? Pulsa Aceptar para limpiar solo temporales (para borrar también pesos de modelos Torch/HF usa Reinicio en Studio).");
+      if (!incModels) return;
+      setError("");
+      setBusy(true);
+      try {
+        await tauriInvoke("clear_caches", { includeModels: false });
+        await renderComponentsPanel();
+      } catch (err) {
+        setError(String(err));
+      } finally {
+        setBusy(false);
+      }
+    });
+  }
 
   try {
     const saved = await tauriInvoke("get_saved_prefs");

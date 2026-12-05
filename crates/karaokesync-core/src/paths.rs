@@ -2,6 +2,7 @@
 //! demanda (`%LOCALAPPDATA%\SonoraSync\engine`) para Windows y entornos dev.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const ENGINE_EXE_NAME: &str = "SonoraSyncEngine.exe";
@@ -15,6 +16,8 @@ pub struct AppConfig {
     pub manifest_url: String,
     pub installed_engine_version: Option<String>,
     pub custom_engine_dir: Option<String>,
+    pub keep_offline_zip: bool,
+    pub installed_components: BTreeMap<String, String>,
 }
 
 impl Default for AppConfig {
@@ -25,6 +28,8 @@ impl Default for AppConfig {
             manifest_url: crate::DEFAULT_MANIFEST_URL.to_string(),
             installed_engine_version: None,
             custom_engine_dir: None,
+            keep_offline_zip: false,
+            installed_components: BTreeMap::new(),
         }
     }
 }
@@ -78,6 +83,53 @@ impl AppPaths {
 
     pub fn portable_engine_exe(&self) -> PathBuf {
         self.exe_dir.join("engine").join(ENGINE_EXE_NAME)
+    }
+
+    pub fn components_dir(&self) -> PathBuf {
+        self.local_data_dir.join("components")
+    }
+
+    /// Resuelve de forma segura la carpeta de un componente modular validando el ID.
+    pub fn component_dir(&self, id: &str) -> Result<PathBuf, String> {
+        let trimmed = id.trim();
+        let valid = !trimmed.is_empty()
+            && trimmed.len() <= 48
+            && trimmed
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_');
+        if !valid {
+            return Err(format!("ID de componente inválido: {id:?}"));
+        }
+        Ok(self.components_dir().join(trimmed))
+    }
+
+    pub fn video_tools_dir(&self) -> PathBuf {
+        self.components_dir().join("video-tools")
+    }
+
+    /// Directorios temporales donde el motor guarda stems/resultados cacheados.
+    pub fn temp_cache_dirs() -> Vec<PathBuf> {
+        let tmp = std::env::temp_dir();
+        vec![
+            tmp.join("karaokesync_cache"),
+            tmp.join("karaokesync_stems_cache"),
+        ]
+    }
+
+    /// Directorios de caché de modelos IA (PyTorch, HuggingFace, Whisper).
+    pub fn model_cache_dirs() -> Vec<PathBuf> {
+        let home = std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(PathBuf::from);
+        let Some(base) = home else {
+            return Vec::new();
+        };
+        let cache = base.join(".cache");
+        vec![
+            cache.join("torch"),
+            cache.join("huggingface"),
+            cache.join("whisper"),
+        ]
     }
 
     pub fn load_config(&self) -> AppConfig {
@@ -146,6 +198,70 @@ pub fn is_valid_filesystem_path(raw: &str) -> bool {
     !trimmed.is_empty() && !trimmed.contains('\0')
 }
 
+/// Suma iterativamente el tamaño real en bytes de todos los archivos bajo ``path``.
+pub fn dir_size_bytes(path: &Path) -> u64 {
+    if !path.exists() {
+        return 0;
+    }
+    if path.is_file() {
+        return path.metadata().map(|m| m.len()).unwrap_or(0);
+    }
+    let mut total: u64 = 0;
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if meta.is_file() {
+                total = total.saturating_add(meta.len());
+            } else if meta.is_dir() {
+                stack.push(entry.path());
+            }
+        }
+    }
+    total
+}
+
+/// Devuelve el espacio libre en disco disponible para el usuario actual en ``path``.
+#[cfg(windows)]
+pub fn available_disk_space_bytes(path: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+
+    let mut cur = path;
+    while !cur.exists() {
+        cur = cur.parent()?;
+    }
+    let wide: Vec<u16> = cur
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut free_avail: u64 = 0;
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut free_avail,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    if ok != 0 {
+        Some(free_avail)
+    } else {
+        None
+    }
+}
+
+#[cfg(not(windows))]
+pub fn available_disk_space_bytes(_path: &Path) -> Option<u64> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,5 +316,81 @@ mod tests {
         assert!(is_valid_filesystem_path(r"\\server\share\Mi Carpeta\motor.zip"));
         assert!(!is_valid_filesystem_path("bad\0path"));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn legacy_config_without_keep_offline_zip_defaults_false() {
+        let legacy_json = r#"{
+          "schema_version": 1,
+          "offline_mode": false,
+          "manifest_url": "https://github.com/svs0z/SonoraSync/releases/latest/download/latest.json",
+          "installed_engine_version": "2.1.0",
+          "custom_engine_dir": null
+        }"#;
+        let parsed: AppConfig = serde_json::from_str(legacy_json).unwrap();
+        assert!(!parsed.keep_offline_zip);
+        assert_eq!(parsed.installed_engine_version.as_deref(), Some("2.1.0"));
+
+        let round = AppConfig {
+            keep_offline_zip: true,
+            ..parsed
+        };
+        let encoded = serde_json::to_string(&round).unwrap();
+        let decoded: AppConfig = serde_json::from_str(&encoded).unwrap();
+        assert!(decoded.keep_offline_zip);
+    }
+
+    #[test]
+    fn component_dir_rejects_traversal_and_resolves_valid_id() {
+        let paths = AppPaths {
+            local_data_dir: PathBuf::from(r"C:\Temp\SonoraSync"),
+            roaming_config_dir: PathBuf::from(r"C:\Temp\SonoraSyncRoaming"),
+            exe_dir: PathBuf::from(r"C:\Temp\App"),
+        };
+        assert_eq!(
+            paths.component_dir("video-tools").unwrap(),
+            PathBuf::from(r"C:\Temp\SonoraSync\components\video-tools")
+        );
+        assert!(paths.component_dir("../escape").is_err());
+        assert!(paths.component_dir("a/b").is_err());
+        assert!(paths.component_dir("").is_err());
+        assert!(paths.component_dir("VideoTools").is_err());
+    }
+
+    #[test]
+    fn available_disk_space_and_dir_size_work_on_temp_dir() {
+        let root = std::env::temp_dir().join("ks_disk_space_test");
+        let _ = std::fs::remove_dir_all(&root);
+        let nested = root.join("sub");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(root.join("a.bin"), vec![1u8; 1024]).unwrap();
+        std::fs::write(nested.join("b.bin"), vec![2u8; 2048]).unwrap();
+        assert_eq!(dir_size_bytes(&root), 3072);
+
+        #[cfg(windows)]
+        {
+            let non_existent = root.join("future").join("dir");
+            let free = available_disk_space_bytes(&non_existent);
+            assert!(free.unwrap_or(0) > 0);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn installed_components_defaults_empty_and_roundtrips() {
+        let legacy_json = r#"{ "schema_version": 1 }"#;
+        let parsed: AppConfig = serde_json::from_str(legacy_json).unwrap();
+        assert!(parsed.installed_components.is_empty());
+
+        let mut updated = parsed;
+        updated
+            .installed_components
+            .insert("video-tools".to_string(), "3.0.0".to_string());
+        let raw = serde_json::to_string(&updated).unwrap();
+        let reparsed: AppConfig = serde_json::from_str(&raw).unwrap();
+        assert_eq!(
+            reparsed.installed_components.get("video-tools").map(String::as_str),
+            Some("3.0.0")
+        );
     }
 }

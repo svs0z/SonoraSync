@@ -3,8 +3,8 @@
 🌐 [English](README.md) | **Español** | [User Guide (EN)](USER_GUIDE.md) | [Guía de uso (ES)](GUIA_DE_USO.md)
 
 <p align="center">
-  <a href="https://github.com/svs0z/SonoraSync/releases/download/v2.1.0/SonoraSync_Setup_2.1.0-win64.exe">
-    <img src="https://img.shields.io/badge/Descargar_para_Windows-4.9_MB_Setup-2f6f4f?style=for-the-badge" alt="Descargar SonoraSync para Windows">
+  <a href="https://github.com/svs0z/SonoraSync/releases/download/v3.0.0/SonoraSync_Setup_3.0.0-win64.exe">
+    <img src="https://img.shields.io/badge/Descargar_para_Windows-5.0_MB_Setup-18C995?style=for-the-badge" alt="Descargar SonoraSync para Windows">
   </a>
 </p>
 
@@ -14,26 +14,26 @@
 
 > [!WARNING]
 > **¿Quieres el instalador listo para usar? Pulsa el botón de arriba.**
-> El instalador (`~4,9 MB`) instala el cascarón nativo **Rust + Tauri v2** (`SonoraSync.exe`) y descarga o verifica el Motor IA aligerado (`~309 MB`) mediante WinHTTP paralelo de 6 flujos + SHA-256 en el primer arranque.
+> El instalador (`~5,0 MB`) instala el cascarón nativo **Rust + Tauri v2** (`SonoraSync.exe`) y descarga o verifica el Motor IA modular (**`185 MB` ZIP**) y el paquete opcional **`video-tools` (`77 MB` ZIP)** mediante WinHTTP paralelo de 6 flujos + SHA-256 en el primer arranque.
 > También disponible sin conexión en [**Releases**](https://github.com/svs0z/SonoraSync/releases/latest).
 
-## Novedades en SonoraSync 2.1.0
+## Novedades en SonoraSync 3.0.0
 
-SonoraSync v2.1.0 consolida la **aplicación híbrida nativa en Rust + Tauri v2 con Motor IA local**:
+SonoraSync v3.0.0 da el salto a una **arquitectura modular, renovación visual Graphite 3.0 y descarga del Motor un 40% más ligera**:
 
-- **Motor más ligero y veloz con Rust (`crates/karaokesync-native`)**: traslada Dynamic Time Warping de Whisper a la biblioteca nativa `sonorasync_native.dll`, eliminando Numba/LLVM (`llvmlite`), SciPy y duplicados de PyTorch (~74 MB más ligero en el ZIP), junto a descargas paralelas WinHTTP HTTP `Range` (hasta 6 flujos) y extracción ZIP en 4 hilos.
-- **11 animaciones cinéticas y halo `Difuminado TikTok` independiente (`glow_color`)**: incorpora `word_pop`, `blur_focus`, `wave_float`, `karaoke_pill` y `glitch_rgb`, más selector de color de halo independiente del tema visual.
-- **Corrección de vídeo en vivo y cuenta atrás `● ● ●` centrada**: evita que la primera letra quede congelada al inicio antes del canto y centra los puntos de espera directamente sobre la línea de letra.
-- **Cero espacios muertos, temas persistentes, `5 Librería` y Mantenimiento**: guarda tema, idioma y halo entre reinicios, añade tarjetas de proyectos recientes + pestaña **5 Librería** (`library.json`) y menú de **Mantenimiento** (actualizar / reiniciar).
+- **Componentes modulares (`ManifestV2`) y Motor de 185 MB**: separa `video-tools` (`FFmpeg + FFprobe`, `77 MB` ZIP) de `ai-engine` (`185 MB` ZIP tras eliminar PyAV, `sphn`, `hf_xet`, Tcl/Tk y pesos redundantes), limpia los ZIP tras instalar (~309 MB ahorrados), comprueba espacio libre en disco (`GetDiskFreeSpaceExW`) y añade un panel visual de **Componentes y almacenamiento**.
+- **Renovación Graphite 3.0 (Oscuro y Claro)**: estética Graphite uniforme (`#111318`, `#1C222B`, `#18C995`, `#42CFE0`) compartida en Lanzador y Studio, conmutador Oscuro/Claro, cero espacios muertos, preferencias persistentes y tarjetas enriquecidas en **`5 Librería`**.
+- **Timeline con zoom y Editor de 3 zonas**: zoom horizontal (`1x–12x`), desplazamiento suave, auto-seguimiento y marcadores ámbar de baja confianza; selección múltiple (`Shift`) para desplazar bloques en lote e **Inspector lateral de línea** con palabras clicables.
+- **Núcleo Rust nativo (`sonorasync_native.dll`), 11 animaciones cinéticas y Vídeo Pro**: descarga WinHTTP en 6 flujos, color de halo `glow_color` independiente, intro sin texto congelado, `● ● ●` centrados, **21 fuentes (`Brat`)** y **6 proporciones**.
 
 ## Arquitectura híbrida y lenguajes
 
-| Componente | Stack | Papel en SonoraSync 2.1.0 |
+| Componente | Stack | Papel en SonoraSync 3.0.0 |
 |---|---|---|
-| **Cascarón de escritorio (`crates/karaokesync-desktop`)** | **Rust · Tauri v2 · HTML/CSS/JS** | Ventana nativa en Windows, descarga WinHTTP paralela y extracción ZIP multi-hilo |
+| **Cascarón de escritorio (`crates/karaokesync-desktop`)** | **Rust · Tauri v2 · HTML/CSS/JS** | Ventana nativa en Windows, gestor modular `ManifestV2`, descarga WinHTTP 6x y extracción 4 hilos |
 | **Núcleo, FFI y CLI rápidos (`crates/karaokesync-core`, `karaokesync-native`, `karaokesync-cli`)** | **Rust** | Aceleración DSP, DLL DTW nativa, forma de onda, subtítulos `.ass` y CD acrílico |
-| **Instalador Windows (`installer/karaokesync.iss`)** | **Inno Setup 6** | Instalador ligero de 4,9 MB sin privilegios obligatorios de administrador |
-| **Motor IA local y validador (`SonoraSyncEngine`, `tools/`)** | **Python · PyTorch · Demucs · Silero VAD · FFmpeg** | Motor IA local aligerado bajo demanda + validador abierto sin dependencias |
+| **Instalador Windows (`installer/karaokesync.iss`)** | **Inno Setup 6** | Instalador ligero de 5,0 MB sin privilegios obligatorios de administrador |
+| **Motor IA modular y Video Tools (`SonoraSyncEngine`, `video-tools`, `tools/`)** | **Python · PyTorch · Demucs · Silero VAD · FFmpeg** | Paquete IA de 185 MB + paquete opcional `video-tools` de 77 MB + validador abierto sin dependencias |
 
 **SonoraSync te dice exactamente cuándo se canta y qué se canta.**
 
@@ -101,15 +101,15 @@ python tools/validate_subtitles.py cancion.lrc cancion.srt cancion.ass
 ## Requisitos
 
 - Windows 10 u 11, 64 bits.
-- Unos 1,4 GB de disco después de extraer.
-- Internet solo la primera vez, para descargar los modelos. Después funciona sin
+- ~535 MB base (`SonoraSync` 13 MB + Motor IA modular 518 MB) + ~211 MB opcional de Video Tools + ~1,5–2,1 GB en cachés de modelos al usarse.
+- Internet solo la primera vez, para descargar componentes y modelos. Después funciona sin
   conexión.
 - No hace falta Python, ni ffmpeg, ni permisos de administrador para usar `SonoraSync.exe`.
 
 ## Instalación
 
-1. Descarga **`SonoraSync_Setup_2.1.0-win64.exe`** (~4,9 MB) desde Releases y ejecútalo.
-2. En el primer arranque, deja que SonoraSync descargue el Motor IA aligerado verificado con SHA-256 (~309 MB) o elige `SonoraSync_Engine_2.1.0-win64.zip` en local.
+1. Descarga **`SonoraSync_Setup_3.0.0-win64.exe`** (~5,0 MB) desde Releases y ejecútalo.
+2. En el primer arranque, deja que SonoraSync descargue el Motor IA modular verificado con SHA-256 (**`185 MB` ZIP**) y el paquete opcional **`video-tools` (`77 MB` ZIP)** o elige `SonoraSync_Engine_3.0.0-win64.zip` en local.
 3. Carga una canción o vídeo y disfruta de SonoraSync Studio.
 
 La primera canción tarda unos minutos (descarga de modelos y Demucs). Repetir la
