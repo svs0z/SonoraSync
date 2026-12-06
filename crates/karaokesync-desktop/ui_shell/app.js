@@ -29,6 +29,13 @@ const I18N = {
     checkingUpdates: "Consultando versión más reciente...",
     upToDate: "Ya tienes la versión más reciente (v{v}).",
     updateFound: "Disponible v{latest} (actual v{current}).",
+    btnInstallUpdate: "Actualizar app",
+    btnReset: "Reiniciar datos",
+    storageSummary: "Temp: {temp} · Modelos: {models} · Descargas: {downloads}",
+    confirmRemoveComp: "¿Desinstalar el componente '{cid}'? Podrás volver a descargarlo cuando quieras.",
+    unverifiedZipCancelled: "Instalación cancelada: el paquete .zip no pudo verificarse.",
+    confirmReset: "¿Restablecer preferencias, caché local y librería?",
+    confirmClearCaches: "¿Limpiar caché temporal? Pulsa Aceptar para limpiar solo temporales (para borrar también pesos de modelos Torch/HF usa Reinicio en Studio).",
   },
   en: {
     sub: "SonoraSync Labs · Rust + Tauri v2",
@@ -60,6 +67,13 @@ const I18N = {
     checkingUpdates: "Checking latest release...",
     upToDate: "You are on the latest version (v{v}).",
     updateFound: "Update available: v{latest} (current v{current}).",
+    btnInstallUpdate: "Update app",
+    btnReset: "Reset data",
+    storageSummary: "Temp: {temp} · Models: {models} · Downloads: {downloads}",
+    confirmRemoveComp: "Remove component '{cid}'? You can download it again anytime.",
+    unverifiedZipCancelled: "Installation cancelled: the .zip bundle could not be verified.",
+    confirmReset: "Reset preferences, local cache and library?",
+    confirmClearCaches: "Clear temporary cache? Click OK to clear temporary files only (to also delete Torch/HF model weights use Reset in Studio).",
   },
   pt: {
     sub: "SonoraSync Labs · Rust + Tauri v2",
@@ -91,6 +105,13 @@ const I18N = {
     checkingUpdates: "A consultar a versão mais recente...",
     upToDate: "Já tens a versão mais recente (v{v}).",
     updateFound: "Atualização disponível: v{latest} (atual v{current}).",
+    btnInstallUpdate: "Atualizar app",
+    btnReset: "Repor dados",
+    storageSummary: "Temp: {temp} · Modelos: {models} · Transferências: {downloads}",
+    confirmRemoveComp: "Remover o componente '{cid}'? Podes voltar a transferi-lo quando quiseres.",
+    unverifiedZipCancelled: "Instalação cancelada: não foi possível verificar o pacote .zip.",
+    confirmReset: "Repor preferências, cache local e biblioteca?",
+    confirmClearCaches: "Limpar cache temporária? Clica em OK para limpar apenas temporários (para apagar também modelos Torch/HF usa Repor no Studio).",
   },
   fr: {
     sub: "SonoraSync Labs · Rust + Tauri v2",
@@ -122,6 +143,13 @@ const I18N = {
     checkingUpdates: "Vérification de la dernière version...",
     upToDate: "Vous utilisez déjà la dernière version (v{v}).",
     updateFound: "Mise à jour disponible : v{latest} (actuelle v{current}).",
+    btnInstallUpdate: "Mettre à jour",
+    btnReset: "Réinitialiser",
+    storageSummary: "Temp : {temp} · Modèles : {models} · Téléchargements : {downloads}",
+    confirmRemoveComp: "Supprimer le composant '{cid}' ? Vous pourrez le télécharger à nouveau.",
+    unverifiedZipCancelled: "Installation annulée : le fichier .zip n'a pas pu être vérifié.",
+    confirmReset: "Réinitialiser les préférences, le cache local et la bibliothèque ?",
+    confirmClearCaches: "Vider le cache temporaire ? Cliquez sur OK pour nettoyer uniquement les fichiers temporaires (utilisez Réinitialiser dans Studio pour les modèles Torch/HF).",
   },
 };
 
@@ -139,11 +167,14 @@ function tr(key, vars = {}) {
 const $ = (id) => document.getElementById(id);
 
 function applyI18nStatic() {
+  document.documentElement.lang = lang;
   $("lbl-sub").textContent = tr("sub");
   $("btn-download").textContent = tr("btnDownload");
   $("btn-local-zip").textContent = tr("btnLocalZip");
   $("btn-launch").textContent = tr("btnLaunch");
   $("btn-updates").textContent = tr("btnUpdates");
+  if ($("btn-install-update")) $("btn-install-update").textContent = tr("btnInstallUpdate");
+  if ($("btn-reset")) $("btn-reset").textContent = tr("btnReset");
   $("lbl-offline").textContent = tr("offline");
   if ($("lbl-keep-zip")) $("lbl-keep-zip").textContent = tr("keepZip");
   if ($("lbl-components")) $("lbl-components").textContent = tr("componentsTitle");
@@ -179,8 +210,11 @@ async function renderComponentsPanel() {
       $("comp-free-disk").textContent = tr("freeDisk", { free: fmtBytes(sum.free_disk_bytes) });
     }
     if ($("storage-summary-line")) {
-      $("storage-summary-line").textContent =
-        `Temp: ${fmtBytes(sum.temp_cache_bytes)} · Modelos: ${fmtBytes(sum.model_caches_bytes)} · Descargas: ${fmtBytes(sum.downloads_bytes)}`;
+      $("storage-summary-line").textContent = tr("storageSummary", {
+        temp: fmtBytes(sum.temp_cache_bytes),
+        models: fmtBytes(sum.model_caches_bytes),
+        downloads: fmtBytes(sum.downloads_bytes),
+      });
     }
     listEl.innerHTML = sum.components.map((c) => {
       const badgeCls = c.installed ? "ok" : (c.system_detected ? "sys" : "");
@@ -231,7 +265,7 @@ async function renderComponentsPanel() {
       btn.addEventListener("click", async () => {
         const cid = btn.getAttribute("data-comp-remove");
         if (!cid) return;
-        if (!window.confirm(`¿Desinstalar el componente '${cid}'? Podrás volver a descargarlo cuando quieras.`)) return;
+        if (!window.confirm(tr("confirmRemoveComp", { cid }))) return;
         setError("");
         setBusy(true);
         try {
@@ -359,7 +393,7 @@ function applyShellTheme() {
     }
     if (/^#[0-9a-fA-F]{6}$/.test(prim)) {
       document.documentElement.style.setProperty("--accent", prim);
-      document.documentElement.style.setProperty("--accent-hover", prim);
+      document.documentElement.style.setProperty("--accent-hover", `color-mix(in srgb, ${prim} 86%, #000000)`);
       const r = parseInt(prim.slice(1, 3), 16) / 255;
       const g = parseInt(prim.slice(3, 5), 16) / 255;
       const b = parseInt(prim.slice(5, 7), 16) / 255;
@@ -420,7 +454,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           const sep = rest.indexOf("|");
           const humanMsg = sep >= 0 ? rest.slice(sep + 1) : rest;
           if (!window.confirm(humanMsg)) {
-            throw new Error("Instalación cancelada: el paquete .zip no pudo verificarse.");
+            throw new Error(tr("unverifiedZipCancelled"));
           }
           await tauriInvoke("install_engine_zip", {
             zipPath,
@@ -490,7 +524,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   if ($("btn-reset")) {
     $("btn-reset").addEventListener("click", async () => {
-      if (!window.confirm("¿Restablecer preferencias, caché local y librería?")) return;
+      if (!window.confirm(tr("confirmReset"))) return;
       setError("");
       setBusy(true);
       try {
@@ -528,7 +562,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   if ($("btn-clear-caches")) {
     $("btn-clear-caches").addEventListener("click", async () => {
-      const incModels = window.confirm("¿Limpiar caché temporal? Pulsa Aceptar para limpiar solo temporales (para borrar también pesos de modelos Torch/HF usa Reinicio en Studio).");
+      const incModels = window.confirm(tr("confirmClearCaches"));
       if (!incModels) return;
       setError("");
       setBusy(true);

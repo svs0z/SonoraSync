@@ -1,11 +1,28 @@
-# SonoraSync
+<h1 align="center">SonoraSync</h1>
 
-🌐 **English** | [Español](README.es.md) | [User Guide (EN)](USER_GUIDE.md) | [Guía de uso (ES)](GUIA_DE_USO.md)
+<p align="center">
+  <strong>Local-first AI vocal isolation, millisecond lyric alignment, and karaoke MP4 studio for Windows.</strong>
+</p>
+
+<p align="center">
+  <img src="assets/logo.png" alt="SonoraSync" width="104">
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Version-3.0.0-18C995?style=flat-square" alt="Version 3.0.0">
+  <img src="https://img.shields.io/badge/Platform-Windows_10%2F11_x64-0F172A?style=flat-square" alt="Windows 10/11 x64">
+  <img src="https://img.shields.io/badge/Releases-Ed25519_Signed-42CFE0?style=flat-square" alt="Ed25519 Signed Releases">
+  <img src="https://img.shields.io/badge/Privacy-100%25_Local_AI_Processing-22C55E?style=flat-square" alt="100% Local AI Processing">
+</p>
 
 <p align="center">
   <a href="https://github.com/svs0z/SonoraSync/releases/download/v3.0.0/SonoraSync_Setup_3.0.0-win64.exe">
     <img src="https://img.shields.io/badge/Download_for_Windows-5.0_MB_Setup-18C995?style=for-the-badge" alt="Download SonoraSync for Windows">
   </a>
+</p>
+
+<p align="center">
+  🌐 **English** | [Español](README.es.md) | [User Guide (EN)](USER_GUIDE.md) | [Guía de uso (ES)](GUIA_DE_USO.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
 </p>
 
 <p align="center">
@@ -15,25 +32,38 @@
 > [!WARNING]
 > **Want the ready-to-run Windows installer? Use the download button above.**
 > The installer (`~5.0 MB`) sets up the native **Rust + Tauri v2** desktop shell (`SonoraSync.exe`) and downloads/verifies the modular AI Engine (**`185 MB` ZIP**) and optional **Video Tools (`77 MB` ZIP)** automatically via **6-connection parallel WinHTTP + 4-thread ZIP extraction + SHA-256** on first run.
-> [**Releases**](https://github.com/svs0z/SonoraSync/releases/latest) also provides the offline archives.
+> [**Releases**](https://github.com/svs0z/SonoraSync/releases/latest) also provides the offline archives, `SHA256SUMS.txt`, and Ed25519-signed `latest.json`.
 
 ## What's New in SonoraSync 3.0.0
 
-SonoraSync v3.0.0 delivers a **modular Rust + Tauri v2 architecture, Graphite 3.0 visual overhaul, and 40% smaller Engine download**:
+SonoraSync v3.0.0 delivers a **modular Rust + Tauri v2 architecture, phone/ambient vocal rescue, unified Graphite 3.0 UI, and pure-NumPy ONNX acceleration**:
 
-- **Modular Components (`ManifestV2` + Ed25519) & 185 MB Engine ZIP**: Splits optional `video-tools` (`FFmpeg + FFprobe`, `77 MB` ZIP) out of `ai-engine` (`185 MB` ZIP, shedding PyAV, `sphn`, `hf_xet`, Tcl/Tk, unused Silero weights, and duplicate binaries), verifies manifests with **Ed25519 signatures**, resolves component dependencies automatically, keeps **model caches isolated under SonoraSync**, cleans up downloaded ZIPs + full-reset modules cleanly, verifies Windows free disk space, and adds a live **Components & Storage** manager.
-- **Graphite 3.0 Unified UI (Dark & Light Modes)**: Consistent Graphite design tokens (`#111318` / `#1C222B` / `#18C995` / `#42CFE0`) across both Desktop Launcher and Studio, Dark/Light switcher, zero dead space, persistent preferences, and enriched **`5 Library`** cards with cover art & timestamps.
-- **Interactive Timeline Zoom & 3-Zone Editor**: Timeline adds horizontal zoom (`1x–12x`), mouse pan, auto-follow toggle, and amber low-confidence markers; Editor gains `Shift`-checkbox multi-line batch shifts and a right **Line Inspector** with clickable word chips.
-- **Native Rust DTW (`sonorasync_native.dll`), 11 Kinetic Anims & Pro Video Studio**: 6-stream WinHTTP downloader, independent `glow_color`, clean video intros + solo centered `● ● ●` countdowns, spinning CD jewel-case with centering guides, 21 fonts (including `Brat`), and 6 aspect ratios.
+- **Modular Components (`ManifestV2` + Ed25519) & 185 MB Engine ZIP**: Splits optional `video-tools` (`FFmpeg + FFprobe`, `77 MB` ZIP) out of `ai-engine` (`185 MB` ZIP, shedding PyAV, `sphn`, `hf_xet`, Tcl/Tk, unused Silero weights, and duplicate binaries), verifies manifests with **Ed25519 signatures**, resolves component dependencies automatically, keeps **model caches isolated under `%LOCALAPPDATA%\SonoraSync\models`**, cleans up downloaded ZIPs cleanly, verifies Windows free disk space, and adds a live **Components & Storage** manager.
+- **Phone & Ambient Recording Vocal Rescue (`SEP-012` / `SEP-011`)**: Automatically activates vocal separation fallback (or bounded direct ASR recovery on CPU/offline setups) when initial VAD detects zero vocal segments on non-silent recordings—such as phone videos of loudspeaker playback—even when manual separation is unchecked, while rejecting true digital silence immediately.
+- **Unified Single Color Wheel & Graphite 3.0 (Dark & Light Modes)**: Consolidates three color pickers into one offscreen-cached **HSV Hue-Ring + SV-Square Color Wheel** across Highlight, Text, Glow, and Custom Theme accents; orders sequential Studio steps (**`1 Song` → `2 Lyrics` → `3 Sync` → `4 Editor` → `5 Video Studio` → `★ Recent` → `6 Library`**); and ships full semantic Dark/Light contrast parity across both Desktop Launcher and Studio.
+- **Pure-NumPy ONNX Silero Acceleration & Native Rust Core (`sonorasync_native.dll`)**: Direct Silero ONNX Runtime inference (`<= 1e-6` numerical parity, zero per-frame PyTorch overhead), native Rust Whisper CPU DTW, 6-stream WinHTTP downloader, 4-thread ZIP extractor, optimized `cd_art.rs` jewel-case compositing, 11 kinetic animations + independent `glow_color`, 21 fonts (including `Brat`), and 6 aspect ratios.
 
-## Hybrid Architecture & Languages
+## Modular Architecture
 
 | Component | Stack | Role in SonoraSync 3.0.0 |
 |---|---|---|
-| **Desktop Shell (`crates/karaokesync-desktop`)** | **Rust · Tauri v2 · HTML/CSS/JS** | Native Windows UI container, `ManifestV2` component manager, 6x WinHTTP downloader, 4-thread ZIP extractor, SHA-256 |
-| **Native Core, CDylib & CLI (`crates/karaokesync-core`, `karaokesync-native`, `karaokesync-cli`)** | **Rust** | Native Whisper DTW (`sonorasync_native.dll`), DSP vocal energy sync, waveform extractor, ASS builder, jewel-case CD composer |
-| **Windows Installer (`installer/karaokesync.iss`)** | **Inno Setup 6** | Lightweight 5.0 MB installer with clean shortcuts and uninstaller |
-| **Modular AI Engine & Video Tools (`SonoraSyncEngine`, `video-tools`, `tools/`)** | **Python · PyTorch · Demucs · Silero VAD · FFmpeg** | Modular 185 MB AI bundle + optional 77 MB FFmpeg/FFprobe pack + open offline validator |
+| **Desktop Shell (`SonoraSync.exe`)** | **Rust · Tauri v2 · HTML/CSS/JS** | Native Windows UI container, `ManifestV2` Ed25519 verifier, 6x WinHTTP downloader, 4-thread ZIP extractor, SHA-256 |
+| **Native Core, CDylib & CLI (`sonorasync-rs`, `sonorasync_native.dll`)** | **Rust** | Native Whisper DTW, DSP vocal energy sync, waveform extractor, `.ass` builder, jewel-case CD composer |
+| **Modular AI Engine (`SonoraSyncEngine`)** | **Python · PyTorch · Demucs · MDX-Net · ONNX Silero · faster-whisper** | Modular 185 MB local AI bundle with phone/ambient vocal rescue and Studio server |
+| **Optional Video Tools (`video-tools`)** | **FFmpeg · FFprobe (77 MB ZIP)** | Fast video demuxing and MP4 karaoke video rendering |
+| **Open Subtitle Validator (`tools/validate_subtitles.py`)** | **Python (stdlib only)** | Standalone offline validator for `.lrc`, `.srt`, and `.ass` timing & `\kf` tags |
+
+## Quick Start & Release Verification
+
+1. Download **`SonoraSync_Setup_3.0.0-win64.exe`** (~5.0 MB) from [**Releases**](https://github.com/svs0z/SonoraSync/releases/latest) and run it (no administrator permissions required).
+2. Verify release checksums against `SHA256SUMS.txt` in PowerShell (see [SECURITY.md](SECURITY.md) for Ed25519 manifest details):
+
+```powershell
+Get-FileHash .\SonoraSync_Setup_3.0.0-win64.exe -Algorithm SHA256
+Get-Content .\SHA256SUMS.txt
+```
+
+3. On first launch, let `SonoraSync.exe` verify and install the modular AI Engine (**`185 MB` ZIP**) and optional **`video-tools` (`77 MB` ZIP)** (or select `SonoraSync_Engine_3.0.0-win64.zip` offline).
 
 **SonoraSync tells you exactly when someone sings and what they sing.**
 
@@ -126,11 +156,13 @@ the same song takes seconds thanks to the cache.
   repeated-chorus line at 12.7 s. No automatic aligner is perfect, which is why
   SonoraSync includes a visual editor and never hides uncertain results.
 
-## Documentation
+## Documentation & Policies
 
 - [Complete user guide (English)](USER_GUIDE.md)
 - [Read this README in Spanish](README.es.md)
 - [Guía de uso completa (Español)](GUIA_DE_USO.md)
+- [Changelog](CHANGELOG.md)
+- [Security Policy & Release Verification](SECURITY.md)
 
 ## License
 

@@ -75,12 +75,12 @@ application window (backed by Rust `sonorasync-rs` + local AI engine):
 
 - choose the audio/video and lyrics, or search **LRCLIB** from the same window;
 - verify and auto-correct LRCLIB / `.lrc` timing drift against isolated vocals using AI;
-- process with Demucs, hybrid Silero VAD, Rust DSP acceleration, and optional 20 ms CTC refinement;
-- navigate cleanly step-by-step (**1 Media & Lyrics · 2 Sync · 3 Editor · 4 Video Studio · 5 Library**);
+- process with Demucs / MDX-Net, pure-NumPy ONNX Silero VAD, Rust DSP acceleration, optional 20 ms CTC refinement, and automatic vocal separation rescue on phone/ambient recordings when needed;
+- navigate cleanly step-by-step across sequential cards (**1 Song · 2 Lyrics · 3 Sync · 4 Editor · 5 Video Studio · ★ Recent · 6 Library**) with a `1–5` quick-jump bar and Dark/Light appearance parity;
 - use the live karaoke stage with word-by-word highlighting, **`● ● ●` countdowns** and **Fullscreen (`F`)**;
-- see the **real audio waveform** and the cyan VAD vocal band under the green lyric blocks in the timeline;
+- see the **real audio waveform** (plus cached vocal/instrumental stem tabs) and the cyan VAD vocal band under the green lyric blocks in the timeline;
 - choose **Word-by-word SRT (CapCut / Reels / TikTok)**, **Enhanced LRC** and **`.ass` karaoke (`\kf`)**;
-- render **MP4 karaoke videos (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)** with a **TikTok-style spinning CD inside a photorealistic acrylic jewel case**, Dark Studio or blurred cover backdrop, **free X/Y drag & corner resize for CD, lyrics and centered `● ● ●` countdowns**, **21 creator fonts (including `Brat`)**, **11 kinetic animations + independent TikTok glow color**, a **sliding Clipchamp-style clip trimmer**, **open HSV Color Wheel**, **persistent Neon themes**, **Completed Library**, and **App Maintenance**;
+- render **MP4 karaoke videos (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)** with a **TikTok-style spinning CD inside a photorealistic acrylic jewel case**, Dark Studio or blurred cover backdrop, **free X/Y drag & corner resize for CD, lyrics and centered `● ● ●` countdowns**, **21 creator fonts (including `Brat`)**, **11 kinetic animations + independent TikTok glow color**, a **sliding Clipchamp-style clip trimmer**, **unified single HSV Color Wheel**, **persistent Neon themes**, **Completed Library**, and **App Maintenance**;
 - drag audio, video or lyric files directly onto the window;
 - fix timings with **Tap-Sync (`T`)** or **per-line loop**, press **Copy LRC** / **Copy SRT**, and save `.lrc`, `.srt`, `.ass` and `.json`.
 
@@ -118,7 +118,11 @@ If the last line says **CAN run SonoraSync**, everything is ready.
 
 SonoraSync Studio is the main interface. Double-click `SonoraSync.exe`, or
 `SonoraSync.exe` when running from source. Everything happens on one
-screen:
+screen organized into clear sequential cards (**1 Song**, **2 Lyrics**,
+**3 Synchronization**, **4 Timing editor**, **5 Video Studio · TikTok & MP4**,
+**★ Recent projects**, and **6 Completed Library**) with a `1–5` quick-jump
+navigation bar, Dark & Light Mode switching, and a single unified HSV Color
+Wheel for theme and video colors:
 
 ### 4.1 Song
 
@@ -150,8 +154,14 @@ Choose:
 
 - **Precision preset**: Fast, Balanced (recommended) or High.
 - **Separate sources with Demucs**: recommended; separates vocals from the
-  instrumental before analysis.
-- **Save stems**: writes `vocals.wav` and `no_vocals.wav`.
+  instrumental before analysis. If you leave it unchecked on a reverberant or
+  phone-recorded track and initial voice detection finds zero segments,
+  SonoraSync automatically rescues vocals via separation fallback (`SEP-012`)
+  or bounded recognition recovery (`SEP-011`) on non-silent audio while
+  rejecting true digital silence fast.
+- **Save stems**: writes `vocals.wav` and `no_vocals.wav` to your output folder
+  (and even when unchecked, cached vocal/instrumental stems remain playable in
+  the Studio Waveform Player tabs).
 - **Word-by-word SRT (CapCut / Reels / TikTok)**: one subtitle cue per word.
 - **Enhanced LRC**: adds `<mm:ss.xx>` word tags to the `.lrc`.
 - **20 ms phonetic CTC refinement (MMS_FA)**: optional pass that tightens word edges and highlights low-confidence lyrics to review by ear.
@@ -201,7 +211,7 @@ The editor lets you:
 - undo with `Ctrl+Z`;
 - press **Copy LRC** / **Copy SRT** to copy to the clipboard;
 - save `.lrc`, `.srt`, `.ass` and `.json` directly to the output folder;
-- render a ready-to-share **Export MP4** karaoke video (**`16:9`**, **`9:16`**, **`1:1`**, **`4:5`**, **`4:3`**, or **`21:9`** for YouTube, TikTok/Reels/Shorts, Instagram, and ultrawide, with original video, blurred cover art or dark studio backdrop and original or instrumental audio).
+- render a ready-to-share **Export MP4** karaoke video (**`16:9`**, **`9:16`**, **`1:1`**, **`4:5`**, **`4:3`**, or **`21:9`** for YouTube, TikTok/Reels/Shorts, Instagram, and ultrawide, with original video, blurred cover art or dark studio backdrop, original/instrumental/vocals audio, and a **unified single HSV Color Wheel** modal with Hex/H/S/V/R/G/B controls for Highlight, Text, Glow, and Custom Theme accents).
 
 ---
 
@@ -586,7 +596,7 @@ stage.
 | `LET-` | Lyrics | `LET-001` lyrics read, `LET-002` could not read the file, `LET-003` no lyrics supplied, `LET-004` a header/credit line was discarded (the exact text is shown) |
 | `VAD-` | Voice detection | `VAD-001` fallback to energy, `VAD-002` detected voice ends much earlier than the music (possible lost singing at the end), `VAD-003` the aligned lyrics confirmed extra vocal segments and the timeline was extended with them |
 | `ALU-` | Alignment | `ALU-003` supplied lyrics do not match what is recognized, `ALU-007` recognition cache reused, `ALU-009` three or more lines squeezed together (times are estimates), `ALU-011` final timing coherence warning. Others describe anchors, proportional distribution or verification |
-| `SEP-` | Source separation | `SEP-001`/`SEP-004`/`SEP-005` Demucs warning or fallback, `SEP-002` separation reused from cache, `SEP-007` CPU optimization details |
+| `SEP-` | Source separation | `SEP-001`/`SEP-004`/`SEP-005` Demucs warning or fallback, `SEP-002` separation reused from cache, `SEP-007` CPU optimization details, `SEP-012` automatic vocal separation rescue triggered on unseparated audio, `SEP-011` bounded direct ASR recovery on CPU/offline setups |
 | `PIP-001` | Pipeline | Long file analyzed in blocks |
 | `OUT-001` | Export | Output file bytes do not match the expected Notepad-compatible encoding/newlines |
 | `CAC-001` | Cache | Full result reused from cache |
@@ -763,6 +773,9 @@ Yes, after models are downloaded. Use `--descargar-modelos` before going offline
 
 **Can I process many songs at once?**
 Yes, with `--batch`. Models load once and a failure does not stop the batch.
+
+**Does it work on phone or ambient recordings of a speaker?**
+Yes. Even if source separation is turned off, SonoraSync automatically activates vocal separation rescue or bounded direct recognition when voice detection finds zero segments on non-silent audio, while still rejecting true digital silence immediately.
 
 **Is it open source?**
 No. It is proprietary software with a license that allows personal, educational

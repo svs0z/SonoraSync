@@ -70,12 +70,12 @@ nativa (cascarón Rust + Tauri y binario rápido `sonorasync-rs`):
 
 - elige el audio/vídeo y la letra, o búscala en **LRCLIB** desde la propia ventana;
 - verifica y corrige automáticamente desfases de LRCLIB / `.lrc` con IA comparando frente a la voz aislada;
-- procesa con Demucs, VAD híbrido de Silero, núcleos DSP en Rust y refinado CTC opcional de 20 ms;
-- navega con orden paso a paso (**1 Media & Lyrics · 2 Sync · 3 Editor · 4 Video Studio · 5 Library**);
+- procesa con Demucs / MDX-Net, VAD Silero ONNX en NumPy puro, núcleos DSP en Rust, refinado CTC opcional de 20 ms y rescate vocal automático para grabaciones de móvil o ambiente cuando hace falta;
+- navega en orden paso a paso (**1 Canción · 2 Letra · 3 Sincronización · 4 Editor · 5 Video Studio · ★ Recientes · 6 Librería**) con barra de salto `1–5` y paridad visual en Modo Oscuro y Claro;
 - usa el escenario karaoke en vivo con resaltado palabra por palabra, **cuenta atrás `● ● ●`** y **pantalla completa (`F`)**;
-- mira la **onda real del audio** y la banda cian de voz detectada por el VAD debajo de los bloques verdes;
+- mira la **onda real del audio** (incluidas las pestañas de voz e instrumental en caché) y la banda cian de voz detectada por el VAD debajo de los bloques verdes;
 - elige **SRT palabra por palabra (CapCut / Reels / TikTok)**, **LRC mejorado** y **`.ass` karaoke (`\kf`)**;
-- exporta **vídeos karaoke `.mp4` (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)** con **CD giratorio en carátula acrílica transparente estilo TikTok**, fondo Dark Studio o portada desenfocada, **arrastre libre en X/Y y escala de CD, letra y cuenta atrás `● ● ●` centrada**, **21 fuentes de creadores (incluida `Brat`)**, **11 animaciones dinámicas + color de halo independiente**, **recortador deslizante de clip**, **círculo cromático abierto**, **temas persistentes**, **Librería de trabajos** y **Mantenimiento opcional**;
+- exporta **vídeos karaoke `.mp4` (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`)** con **CD giratorio en carátula acrílica transparente estilo TikTok**, fondo Dark Studio o portada desenfocada, **arrastre libre en X/Y y escala de CD, letra y cuenta atrás `● ● ●` centrada**, **21 fuentes de creadores (incluida `Brat`)**, **11 animaciones dinámicas + color de halo independiente**, **recortador deslizante de clip**, **rueda cromática HSV única unificada**, **temas persistentes**, **Librería de trabajos** y **Mantenimiento opcional**;
 - arrastra el audio, vídeo o la letra directamente sobre la ventana;
 - corrige los tiempos con **Tap-Sync (`T`)** o **bucle por línea**, pulsa **Copiar LRC** / **Copiar SRT** y guarda `.lrc`, `.srt`, `.ass` y `.json`.
 
@@ -153,7 +153,7 @@ Cinco casillas, todas marcadas. Desmarca lo que no necesites:
 Por ejemplo: deja solo **.lrc** y **editor** y el análisis escribirá únicamente
 esos dos archivos.
 
-### Precisión
+### Opciones adicionales de separación y salida
 
 - **Separar voz e instrumental con Demucs** — *activada por defecto*. Es lo que
   hace que la detección sea precisa: separa la voz del acompañamiento antes de

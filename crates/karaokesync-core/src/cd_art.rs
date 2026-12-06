@@ -191,81 +191,91 @@ fn fast_separable_blur(img: &RgbaImage, radius: u32, brightness_mul: f32) -> Rgb
         return img.clone();
     }
     let r = radius as usize;
-    let mut cur: Vec<[f32; 3]> = img
-        .pixels()
-        .map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
-        .collect();
-    let mut tmp = vec![[0.0f32; 3]; w * h];
+    let total = w * h;
+    let src_raw = img.as_raw();
+    let mut cur: Vec<[f32; 3]> = Vec::with_capacity(total);
+    for px in src_raw.chunks_exact(4) {
+        cur.push([px[0] as f32, px[1] as f32, px[2] as f32]);
+    }
+    let mut tmp = vec![[0.0f32; 3]; total];
 
     let passes = 3usize;
-    let div = (r * 2 + 1) as f32;
+    let inv_div = 1.0 / (r * 2 + 1) as f32;
+    let w_max = (w - 1) as isize;
+    let h_max = (h - 1) as isize;
+    let r_isize = r as isize;
+
     for _ in 0..passes {
         // Horizontal pass
         for y in 0..h {
             let row = y * w;
-            let mut sum = [0.0f32; 3];
-            for k in -(r as isize)..=(r as isize) {
-                let x = k.clamp(0, (w - 1) as isize) as usize;
-                let px = cur[row + x];
-                sum[0] += px[0];
-                sum[1] += px[1];
-                sum[2] += px[2];
+            let src_row = &cur[row..row + w];
+            let dst_row = &mut tmp[row..row + w];
+            let mut s0 = 0.0f32;
+            let mut s1 = 0.0f32;
+            let mut s2 = 0.0f32;
+            for k in -r_isize..=r_isize {
+                let px = src_row[k.clamp(0, w_max) as usize];
+                s0 += px[0];
+                s1 += px[1];
+                s2 += px[2];
             }
             for x in 0..w {
-                tmp[row + x] = [sum[0] / div, sum[1] / div, sum[2] / div];
-                let out_x = (x as isize - r as isize).clamp(0, (w - 1) as isize) as usize;
-                let in_x = (x as isize + r as isize + 1).clamp(0, (w - 1) as isize) as usize;
-                let p_out = cur[row + out_x];
-                let p_in = cur[row + in_x];
-                sum[0] += p_in[0] - p_out[0];
-                sum[1] += p_in[1] - p_out[1];
-                sum[2] += p_in[2] - p_out[2];
+                dst_row[x] = [s0 * inv_div, s1 * inv_div, s2 * inv_div];
+                let out_x = (x as isize - r_isize).clamp(0, w_max) as usize;
+                let in_x = (x as isize + r_isize + 1).clamp(0, w_max) as usize;
+                let p_out = src_row[out_x];
+                let p_in = src_row[in_x];
+                s0 += p_in[0] - p_out[0];
+                s1 += p_in[1] - p_out[1];
+                s2 += p_in[2] - p_out[2];
             }
         }
         // Vertical pass
         for x in 0..w {
-            let mut sum = [0.0f32; 3];
-            for k in -(r as isize)..=(r as isize) {
-                let y = k.clamp(0, (h - 1) as isize) as usize;
-                let px = tmp[y * w + x];
-                sum[0] += px[0];
-                sum[1] += px[1];
-                sum[2] += px[2];
+            let mut s0 = 0.0f32;
+            let mut s1 = 0.0f32;
+            let mut s2 = 0.0f32;
+            for k in -r_isize..=r_isize {
+                let px = tmp[(k.clamp(0, h_max) as usize) * w + x];
+                s0 += px[0];
+                s1 += px[1];
+                s2 += px[2];
             }
             for y in 0..h {
-                cur[y * w + x] = [sum[0] / div, sum[1] / div, sum[2] / div];
-                let out_y = (y as isize - r as isize).clamp(0, (h - 1) as isize) as usize;
-                let in_y = (y as isize + r as isize + 1).clamp(0, (h - 1) as isize) as usize;
+                let idx = y * w + x;
+                cur[idx] = [s0 * inv_div, s1 * inv_div, s2 * inv_div];
+                let out_y = (y as isize - r_isize).clamp(0, h_max) as usize;
+                let in_y = (y as isize + r_isize + 1).clamp(0, h_max) as usize;
                 let p_out = tmp[out_y * w + x];
                 let p_in = tmp[in_y * w + x];
-                sum[0] += p_in[0] - p_out[0];
-                sum[1] += p_in[1] - p_out[1];
-                sum[2] += p_in[2] - p_out[2];
+                s0 += p_in[0] - p_out[0];
+                s1 += p_in[1] - p_out[1];
+                s2 += p_in[2] - p_out[2];
             }
         }
     }
 
     let cx = w as f32 * 0.5;
     let cy = h as f32 * 0.5;
-    let max_d2 = cx * cx + cy * cy;
+    let inv_max_d2 = 1.0 / (cx * cx + cy * cy).max(1.0);
     let mut out = RgbaImage::new(w as u32, h as u32);
+    let out_raw = out.as_mut();
     for y in 0..h {
+        let dy = y as f32 - cy;
+        let dy2 = dy * dy;
+        let row = y * w;
+        let row_bytes = row * 4;
         for x in 0..w {
             let dx = x as f32 - cx;
-            let dy = y as f32 - cy;
-            let vig = 1.0 - 0.32 * ((dx * dx + dy * dy) / max_d2);
+            let vig = 1.0 - 0.32 * ((dx * dx + dy2) * inv_max_d2);
             let factor = brightness_mul * vig;
-            let rgb = cur[y * w + x];
-            out.put_pixel(
-                x as u32,
-                y as u32,
-                Rgba([
-                    (rgb[0] * factor).clamp(0.0, 255.0) as u8,
-                    (rgb[1] * factor).clamp(0.0, 255.0) as u8,
-                    (rgb[2] * factor).clamp(0.0, 255.0) as u8,
-                    255,
-                ]),
-            );
+            let rgb = cur[row + x];
+            let off = row_bytes + x * 4;
+            out_raw[off] = (rgb[0] * factor).clamp(0.0, 255.0) as u8;
+            out_raw[off + 1] = (rgb[1] * factor).clamp(0.0, 255.0) as u8;
+            out_raw[off + 2] = (rgb[2] * factor).clamp(0.0, 255.0) as u8;
+            out_raw[off + 3] = 255;
         }
     }
     out
@@ -288,6 +298,7 @@ fn cover_crop_fill(src: &RgbaImage, dst_w: u32, dst_h: u32) -> RgbaImage {
 fn build_cd_disc_rgba(cover_src: &RgbaImage, disc_size: u32) -> RgbaImage {
     let square = cover_crop_fill(cover_src, disc_size, disc_size);
     let mut out = RgbaImage::from_pixel(disc_size, disc_size, Rgba([0, 0, 0, 0]));
+    let size = disc_size as usize;
     let center = (disc_size as f32 - 1.0) * 0.5;
     let r_outer = (disc_size as f32) * 0.492;
     let r_rim = r_outer * 0.972;
@@ -295,57 +306,74 @@ fn build_cd_disc_rgba(cover_src: &RgbaImage, disc_size: u32) -> RgbaImage {
     let r_clamp_ring = r_outer * 0.195;
     let r_hole = r_outer * 0.140;
 
-    for y in 0..disc_size {
-        for x in 0..disc_size {
+    let r_outer_bound = r_outer + 1.2;
+    let r_outer_bound2 = r_outer_bound * r_outer_bound;
+    let r_hole_bound = (r_hole - 1.0).max(0.0);
+    let r_hole_bound2 = r_hole_bound * r_hole_bound;
+    let r_outer_edge = r_outer + 0.75;
+    let r_hole_edge = r_hole - 0.75;
+    let inv_aa = 1.0 / 1.5f32;
+    let r_hole_inner_clear = r_hole + 1.5;
+
+    let sq_raw = square.as_raw();
+    let out_raw = out.as_mut();
+
+    for y in 0..size {
+        let dy = y as f32 - center;
+        let dy2 = dy * dy;
+        let row_off = y * size * 4;
+        for x in 0..size {
             let dx = x as f32 - center;
-            let dy = y as f32 - center;
-            let d = (dx * dx + dy * dy).sqrt();
-            if d > r_outer + 1.2 || d < r_hole - 1.0 {
+            let d2 = dx * dx + dy2;
+            if d2 > r_outer_bound2 || d2 < r_hole_bound2 {
                 continue;
             }
+            let d = d2.sqrt();
 
             // Anti-aliasing en borde exterior e interior.
-            let cov_outer = ((r_outer + 0.75 - d).clamp(0.0, 1.5)) / 1.5;
-            let cov_hole = ((d - (r_hole - 0.75)).clamp(0.0, 1.5)) / 1.5;
+            let cov_outer = ((r_outer_edge - d).clamp(0.0, 1.5)) * inv_aa;
+            let cov_hole = ((d - r_hole_edge).clamp(0.0, 1.5)) * inv_aa;
             let edge_alpha = cov_outer.min(cov_hole);
             if edge_alpha <= 0.005 {
                 continue;
             }
 
-            let base = square.get_pixel(x, y);
-            let mut r = base[0] as f32;
-            let mut g = base[1] as f32;
-            let mut b = base[2] as f32;
+            let off = row_off + x * 4;
+            let mut r = sq_raw[off] as f32;
+            let mut g = sq_raw[off + 1] as f32;
+            let mut b = sq_raw[off + 2] as f32;
             let mut alpha = edge_alpha;
 
             // Aro plástico semitransparente alrededor del orificio central del CD.
             if d < r_hub_outer {
                 let mix = if (d - r_clamp_ring).abs() < 1.5 { 0.42 } else { 0.22 };
-                r = r * (1.0 - mix) + 215.0 * mix;
-                g = g * (1.0 - mix) + 225.0 * mix;
-                b = b * (1.0 - mix) + 235.0 * mix;
-                if d < r_clamp_ring && d > r_hole + 1.5 {
+                let inv_mix = 1.0 - mix;
+                r = r * inv_mix + 215.0 * mix;
+                g = g * inv_mix + 225.0 * mix;
+                b = b * inv_mix + 235.0 * mix;
+                if d < r_clamp_ring && d > r_hole_inner_clear {
                     alpha *= 0.42;
                 }
             } else if d > r_rim {
                 // Borde biselado brillante del disco óptico.
-                r = (r * 0.55 + 225.0 * 0.45).min(255.0);
-                g = (g * 0.55 + 232.0 * 0.45).min(255.0);
-                b = (b * 0.55 + 242.0 * 0.45).min(255.0);
+                r = (r * 0.55 + 101.25).min(255.0);
+                g = (g * 0.55 + 104.40).min(255.0);
+                b = (b * 0.55 + 108.90).min(255.0);
             } else {
                 // Reflejo diagonal sutil de CD físico.
                 let angle = dy.atan2(dx);
-                let sheen = ((angle * 2.0 + 0.8).sin().abs()).powf(6.0) * 32.0;
+                let s = (angle * 2.0 + 0.8).sin();
+                let s2 = s * s;
+                let sheen = (s2 * s2 * s2) * 32.0;
                 r = (r + sheen).min(255.0);
                 g = (g + sheen).min(255.0);
                 b = (b + sheen).min(255.0);
             }
 
-            out.put_pixel(
-                x,
-                y,
-                Rgba([r as u8, g as u8, b as u8, (alpha * 255.0).round() as u8]),
-            );
+            out_raw[off] = r as u8;
+            out_raw[off + 1] = g as u8;
+            out_raw[off + 2] = b as u8;
+            out_raw[off + 3] = (alpha * 255.0).round() as u8;
         }
     }
     out
@@ -365,20 +393,26 @@ pub fn build_jewel_case_rgba(case_size: u32) -> Result<RgbaImage, CdArtError> {
 /// Genera el lienzo oscuro estilo estudio (`#070b12`) con viñeta radial sutil.
 fn build_dark_studio_backdrop(width: u32, height: u32) -> RgbaImage {
     let mut out = RgbaImage::new(width, height);
-    let w_f = width.max(1) as f32;
-    let h_f = height.max(1) as f32;
-    let cx = w_f * 0.5;
-    let cy = h_f * 0.42;
-    for y in 0..height {
-        let dy = ((y as f32) - cy) / h_f;
-        for x in 0..width {
-            let dx = ((x as f32) - cx) / w_f;
-            let dist = (dx * dx * 1.3 + dy * dy).sqrt().clamp(0.0, 1.0);
+    let w = width as usize;
+    let h = height as usize;
+    let inv_w = 1.0 / width.max(1) as f32;
+    let inv_h = 1.0 / height.max(1) as f32;
+    let cx = width.max(1) as f32 * 0.5;
+    let cy = height.max(1) as f32 * 0.42;
+    let out_raw = out.as_mut();
+    for y in 0..h {
+        let dy = ((y as f32) - cy) * inv_h;
+        let dy2 = dy * dy;
+        let row_off = y * w * 4;
+        for x in 0..w {
+            let dx = ((x as f32) - cx) * inv_w;
+            let dist = (dx * dx * 1.3 + dy2).sqrt().min(1.0);
             let glow = (1.0 - dist).powf(2.2);
-            let r = (7.0 + glow * 11.0).round() as u8;
-            let g = (11.0 + glow * 15.0).round() as u8;
-            let b = (18.0 + glow * 22.0).round() as u8;
-            out.put_pixel(x, y, Rgba([r, g, b, 255]));
+            let off = row_off + x * 4;
+            out_raw[off] = (7.0 + glow * 11.0).round() as u8;
+            out_raw[off + 1] = (11.0 + glow * 15.0).round() as u8;
+            out_raw[off + 2] = (18.0 + glow * 22.0).round() as u8;
+            out_raw[off + 3] = 255;
         }
     }
     out
