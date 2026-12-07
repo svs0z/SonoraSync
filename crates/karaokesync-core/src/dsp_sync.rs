@@ -213,6 +213,100 @@ pub fn last_energy_ms_f32le_reader<R: Read>(
     Ok(last_active_sample.map(|s| ((s as f64) * 1000.0 / sr).round() as i64))
 }
 
+/// Versión en memoria (sobre `&[f32]`) de `last_energy_ms_f32le_reader`.
+pub fn last_energy_ms_f32(
+    samples: &[f32],
+    sample_rate: u32,
+    floor_dbfs: f64,
+    ventana_ms: f64,
+) -> Option<i64> {
+    if samples.is_empty() || sample_rate == 0 || ventana_ms <= 0.0 {
+        return None;
+    }
+    let sr = sample_rate as f64;
+    let step_samples = ((sr * ventana_ms / 1000.0).round() as usize).max(1);
+    let amp_limit = 10.0f64.powf(floor_dbfs / 20.0);
+    let mut last_active_sample: Option<usize> = None;
+    let mut offset = 0usize;
+    while offset < samples.len() {
+        let end = (offset + step_samples).min(samples.len());
+        let chunk = &samples[offset..end];
+        let mut sq_sum = 0.0f64;
+        for &v in chunk {
+            let val = if v.is_finite() { v as f64 } else { 0.0 };
+            sq_sum += val * val;
+        }
+        let rms = (sq_sum / (chunk.len() as f64)).sqrt();
+        if rms > amp_limit {
+            last_active_sample = Some(end);
+        }
+        offset = end;
+    }
+    last_active_sample.map(|s| ((s as f64) * 1000.0 / sr).round() as i64)
+}
+
+/// Calcula `n_bars` picos normalizados `[0.0, 1.0]` a partir de muestras `f32`
+/// con la misma lógica de segmentación y redondeo a 4 decimales que `waveform.rs`.
+pub fn waveform_peaks_f32(samples: &[f32], n_bars: usize) -> Vec<f32> {
+    if n_bars == 0 {
+        return Vec::new();
+    }
+    let n = samples.len();
+    if n == 0 {
+        return vec![0.0; n_bars];
+    }
+    let mut raw_peaks = Vec::with_capacity(n_bars);
+    let mut global_max = 0.0f64;
+    for idx in 0..n_bars {
+        let lo = (idx * n) / n_bars;
+        let hi = (((idx + 1) * n) / n_bars).max(lo + 1).min(n);
+        let mut local_max = 0.0f64;
+        if lo < hi {
+            for &s in &samples[lo..hi] {
+                if s.is_finite() {
+                    let v = (s as f64).abs();
+                    if v > local_max {
+                        local_max = v;
+                    }
+                }
+            }
+        }
+        if local_max > global_max {
+            global_max = local_max;
+        }
+        raw_peaks.push(local_max);
+    }
+    if global_max <= 1e-12 {
+        return vec![0.0; n_bars];
+    }
+    raw_peaks
+        .into_iter()
+        .map(|p| (((p / global_max) * 10000.0).round() / 10000.0) as f32)
+        .collect()
+}
+
+/// Parsea JSON UTF-8 (`Vec<LyricLine>` o `{"lines": [...]}`), refina con
+/// `refine_lrc_with_vocal_pcm` y serializa `RefineLrcOut` (`{"lines": [...], "refined_count": N}`).
+pub fn refine_lrc_json(
+    samples: &[f32],
+    sample_rate: u32,
+    lines_json_utf8: &str,
+    hop_ms: i64,
+) -> Result<String, String> {
+    #[derive(Deserialize)]
+    struct LinesWrapper {
+        lines: Vec<LyricLine>,
+    }
+    let lines: Vec<LyricLine> = match serde_json::from_str::<Vec<LyricLine>>(lines_json_utf8) {
+        Ok(v) => v,
+        Err(_) => serde_json::from_str::<LinesWrapper>(lines_json_utf8)
+            .map(|w| w.lines)
+            .map_err(|e| format!("invalid lines JSON: {e}"))?,
+    };
+    let out = refine_lrc_with_vocal_pcm(lines, samples, sample_rate, hop_ms);
+    serde_json::to_string(&out).map_err(|e| format!("json serialize error: {e}"))
+}
+
 /// Lee todo un flujo `f32le` en muestras `f32`.
 pub fn read_f32le_all<R: Read>(mut reader: R) -> io::Result<Vec<f32>> {
     let mut raw = Vec::new();
@@ -234,8 +328,8 @@ pub fn frame_rms_db_f32(
     hop_ms: f64,
 ) -> Vec<f64> {
     let sr = sample_rate.max(1) as f64;
-    let frame_len = ((sr * frame_ms / 1000.0).round() as usize).max(1);
-    let hop_len = ((sr * hop_ms / 1000.0).round() as usize).max(1);
+    let frame_len = ((sr * frame_ms / 1000.0).round_ties_even() as usize).max(1);
+    let hop_len = ((sr * hop_ms / 1000.0).round_ties_even() as usize).max(1);
 
     if samples.is_empty() {
         return vec![-200.0];
@@ -243,7 +337,10 @@ pub fn frame_rms_db_f32(
     if samples.len() < frame_len {
         let mean_sq = samples
             .iter()
-            .map(|&s| (s as f64) * (s as f64))
+            .map(|&s| {
+                let v = if s.is_finite() { f64::from(s) } else { 0.0 };
+                v * v
+            })
             .sum::<f64>()
             / (samples.len() as f64);
         return vec![10.0 * mean_sq.max(1e-20).log10()];
@@ -253,7 +350,7 @@ pub fn frame_rms_db_f32(
     cumulative.push(0.0f64);
     let mut acc = 0.0f64;
     for &s in samples {
-        let x = s as f64;
+        let x = if s.is_finite() { f64::from(s) } else { 0.0 };
         acc += x * x;
         cumulative.push(acc);
     }
@@ -295,8 +392,14 @@ pub fn scan_energy_probs_f32(
 }
 
 pub fn smooth_series(values: &[f64], window: usize) -> Vec<f64> {
-    if values.is_empty() || window <= 1 {
-        return values.to_vec();
+    if values.is_empty() {
+        return Vec::new();
+    }
+    if window <= 1 {
+        return values
+            .iter()
+            .map(|&v| if v.is_finite() { v } else { 0.0 })
+            .collect();
     }
     let win = if window.is_multiple_of(2) {
         window + 1
@@ -309,7 +412,7 @@ pub fn smooth_series(values: &[f64], window: usize) -> Vec<f64> {
     prefix.push(0.0f64);
     let mut acc = 0.0f64;
     for &v in values {
-        acc += v;
+        acc += if v.is_finite() { v } else { 0.0 };
         prefix.push(acc);
     }
     let mut out = Vec::with_capacity(n);
@@ -393,7 +496,11 @@ fn interval_confidence(probs: &[f64], hop_ms: f64, start_ms: i64, end_ms: i64) -
         return 0.0;
     }
     let slice = &probs[first..=last];
-    let avg = slice.iter().sum::<f64>() / (slice.len() as f64);
+    let sum: f64 = slice
+        .iter()
+        .map(|&p| if p.is_finite() { p } else { 0.0 })
+        .sum();
+    let avg = sum / (slice.len() as f64);
     avg.clamp(0.0, 1.0)
 }
 
@@ -908,5 +1015,50 @@ mod tests {
         let (text_idx, time_idx) = dtw_cpu(&x, 3, 4);
         assert_eq!(text_idx, vec![0, 1, 1, 2]);
         assert_eq!(time_idx, vec![0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn frame_rms_and_postprocess_vad_sanitize_non_finite_values() {
+        let mut sig = vec![0.0f32; 4410];
+        sig[100] = f32::NAN;
+        sig[200] = f32::INFINITY;
+        for s in &mut sig[1000..2000] {
+            *s = 0.5;
+        }
+        let db = frame_rms_db_f32(&sig, 44100, 10.0, 10.0);
+        assert_eq!(db.len(), 10);
+        assert!(db.iter().all(|v| v.is_finite()));
+        assert!((db[3] - (-6.020599913279624)).abs() < 1e-9);
+
+        let probs = scan_energy_probs_f32(&sig, 44100, 10.0, 10.0, -42.0, 4.0);
+        assert!(probs.iter().all(|v| v.is_finite()));
+        assert!(probs[3] > 0.99);
+
+        let mut vad_probs = vec![0.05f64; 100];
+        for p in &mut vad_probs[20..55] {
+            *p = 0.9;
+        }
+        vad_probs[30] = f64::NAN;
+        vad_probs[35] = f64::INFINITY;
+        for &smooth_win in &[1usize, 3usize] {
+            let out = postprocess_vad_probs(
+                &vad_probs,
+                10.0,
+                10.0,
+                1000,
+                &VadPostParams {
+                    smooth_window: smooth_win,
+                    threshold: 0.5,
+                    neg_threshold: 0.35,
+                    merge_gap_ms: 200,
+                    min_silence_ms: 150,
+                    min_speech_ms: 200,
+                    speech_pad_ms: 0,
+                    max_speech_ms: 0,
+                },
+            );
+            assert!(!out.segments.is_empty());
+            assert!(out.segments.iter().all(|s| s.confidence.is_finite()));
+        }
     }
 }

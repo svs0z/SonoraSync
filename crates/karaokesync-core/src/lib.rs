@@ -5,6 +5,7 @@
 //! - Extracción rápida en streaming de picos de forma de onda PCM.
 
 pub mod cd_art;
+pub mod dsp_fft;
 pub mod dsp_sync;
 pub mod integrity;
 pub mod manifest;

@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  🌐 **English** | [Español](README.es.md) | [User Guide (EN)](USER_GUIDE.md) | [Guía de uso (ES)](GUIA_DE_USO.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
+  🌐 <strong>English</strong> | <a href="README.es.md">Español</a> | <a href="USER_GUIDE.md">User Guide (EN)</a> | <a href="GUIA_DE_USO.md">Guía de uso (ES)</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="SECURITY.md">Security</a> · <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 <p align="center">
